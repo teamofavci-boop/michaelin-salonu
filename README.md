@@ -3,7 +3,7 @@
 Tarayıcıda arkadaşlarınla oynayabileceğin çok oyunculu **Papaz Kaçtı** kart oyunu.
 
 - 52'lik desteden 3 papaz çıkarılır, 49 kart oyunculara dağıtılır.
-- Aynı değerdeki iki kartı eşleyip atarsın; sıra sendeyken sıradaki oyuncunun elinden kapalı kart çekersin.
+- Aynı değerdeki iki kartı eşleyip atarsın; sıra sendeyken senden önce çeken oyuncunun elinden kapalı kart çekersin, ardından sıradaki oyuncu senden çeker.
 - Kartlarını bitiren oyundan çıkıp izler; en son elinde papaz kalan kaybeder.
 
 ## Nasıl oynanır?

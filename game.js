@@ -261,10 +261,21 @@ function nextActive(from) {
   return null;
 }
 
+// Kart, sırası gelen oyuncunun bir önceki (az önce kart çekmiş) oyuncusundan çekilir.
+function prevActive(from) {
+  const g = H.g, o = g.order;
+  const i = o.indexOf(from);
+  for (let k = 1; k <= o.length; k++) {
+    const p = o[(i - k + o.length * 2) % o.length];
+    if (p !== from && g.hands[p].length > 0) return p;
+  }
+  return null;
+}
+
 function doDraw(pid, idx) {
   const g = H.g;
   if (H.phase !== 'playing' || g.turn !== pid) return;
-  const target = nextActive(pid);
+  const target = prevActive(pid);
   if (!target) return;
   const th = g.hands[target];
   if (idx < 0 || idx >= th.length) idx = Math.floor(Math.random() * th.length);
@@ -347,7 +358,7 @@ function viewFor(pid) {
     order: inRound ? g.order : [],
     hand: inRound && g.hands[pid] ? g.hands[pid].slice() : [],
     turn: H.phase === 'playing' ? g.turn : null,
-    target: H.phase === 'playing' ? nextActive(g.turn) : null,
+    target: H.phase === 'playing' ? prevActive(g.turn) : null,
     turnLeft: H.phase === 'playing' ? Math.max(0, H.deadline - Date.now()) : 0,
     pile: inRound ? g.discard.slice(-2) : [],
     pileCount: inRound ? g.discard.length : 0,
