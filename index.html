@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Papaz Kaçtı</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👑</text></svg>">
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+
+<!-- GİRİŞ EKRANI -->
+<section id="home" class="screen active">
+  <div class="home-card">
+    <div class="logo">
+      <div class="logo-cards">
+        <div class="mini-card red">A<span>♥</span></div>
+        <div class="mini-card king">K<span>♚</span></div>
+        <div class="mini-card">7<span>♣</span></div>
+      </div>
+      <h1>Papaz Kaçtı</h1>
+      <p class="tagline">Papazı elinde tutan kaybeder!</p>
+    </div>
+
+    <label class="field">
+      <span>Adın</span>
+      <input id="nameInput" maxlength="16" placeholder="Adını yaz..." autocomplete="off">
+    </label>
+
+    <button id="createBtn" class="btn primary big">🃏 Oda Kur</button>
+
+    <div class="divider"><span>veya</span></div>
+
+    <div class="join-row">
+      <input id="codeInput" maxlength="6" placeholder="ODA KODU" autocomplete="off">
+      <button id="joinBtn" class="btn">Katıl</button>
+    </div>
+
+    <details class="rules">
+      <summary>Nasıl oynanır?</summary>
+      <ul>
+        <li>52'lik desteden 3 papaz (K) çıkarılır, 49 kart oyuncular arasında dağıtılır.</li>
+        <li>Elindeki aynı değerdeki iki kartı (ör. 7♣ ve 7♥) eşleyip atarsın.</li>
+        <li>Sıra sende olduğunda sıradaki oyuncunun elinden kapalı bir kart çekersin.</li>
+        <li>Kartlarını bitiren oyundan çıkar ve izler.</li>
+        <li>En son elinde papaz kalan kaybeder! 👑</li>
+        <li>Puan: ilk bitiren en çok puanı alır, papazda kalan 0 puan alır.</li>
+      </ul>
+    </details>
+    <p id="homeMsg" class="msg"></p>
+  </div>
+</section>
+
+<!-- OYUN EKRANI -->
+<section id="game" class="screen">
+  <header class="topbar">
+    <div class="room-info">
+      <span class="label">Oda</span>
+      <b id="roomCode">-----</b>
+      <button id="copyLinkBtn" class="btn tiny" title="Davet bağlantısını kopyala">🔗 Davet</button>
+    </div>
+    <div id="roundInfo" class="round-info"></div>
+    <div class="top-actions">
+      <button id="scoreToggle" class="btn tiny">🏆 Skor</button>
+      <button id="leaveBtn" class="btn tiny danger">Çık</button>
+    </div>
+  </header>
+
+  <main class="game-main">
+    <div class="table-wrap">
+      <div id="table" class="table">
+        <div class="felt"></div>
+        <div id="seats"></div>
+        <div id="center" class="center">
+          <div id="pile" class="pile"></div>
+          <div id="centerText" class="center-text"></div>
+        </div>
+      </div>
+
+      <div id="drawZone" class="draw-zone hidden">
+        <div class="draw-title"><span id="drawTitle"></span></div>
+        <div id="timerBar" class="timer-bar"><div></div></div>
+        <div id="drawCards" class="draw-cards"></div>
+      </div>
+
+      <div id="handArea" class="hand-area">
+        <div id="hand" class="hand"></div>
+      </div>
+
+      <div class="bottombar">
+        <label class="toggle">
+          <input type="checkbox" id="autoToggle" checked>
+          <span class="slider"></span>
+          <span class="toggle-label">Otomatik at</span>
+        </label>
+        <button id="discardAllBtn" class="btn small">Çiftleri At</button>
+        <div id="status" class="status"></div>
+      </div>
+    </div>
+
+    <aside id="scorePanel" class="score-panel">
+      <h3>🏆 Skor Tablosu</h3>
+      <table class="score-table">
+        <thead><tr><th>#</th><th>Oyuncu</th><th title="Puan">Puan</th><th title="Birincilik">🥇</th><th title="Papazda kalma">👑</th></tr></thead>
+        <tbody id="scoreBody"></tbody>
+      </table>
+      <p class="score-note">İlk bitiren en çok puanı alır. 👑 = papazda kalma sayısı.</p>
+    </aside>
+  </main>
+
+  <!-- LOBİ -->
+  <div id="lobby" class="overlay hidden">
+    <div class="panel">
+      <h2>Bekleme Odası</h2>
+      <p class="sub">Arkadaşlarına kodu gönder: <b id="lobbyCode" class="code-pill"></b></p>
+      <button id="lobbyCopy" class="btn small">🔗 Davet bağlantısını kopyala</button>
+      <ul id="lobbyList" class="lobby-list"></ul>
+      <div id="lobbyActions"></div>
+    </div>
+  </div>
+
+  <!-- EL SONU -->
+  <div id="endOverlay" class="overlay hidden">
+    <div class="panel end-panel">
+      <div class="end-king"><div class="card face red-none king-card"><span class="c-rank">K</span><span class="c-suit">♚</span></div></div>
+      <h2 id="endTitle"></h2>
+      <ol id="endList" class="end-list"></ol>
+      <div id="endActions"></div>
+    </div>
+  </div>
+</section>
+
+<div id="fx"></div>
+<div id="toasts"></div>
+
+<script src="game.js"></script>
+</body>
+</html>
