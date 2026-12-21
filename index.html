@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Papaz Kaçtı</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👑</text></svg>">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -106,6 +106,8 @@
         <tbody id="scoreBody"></tbody>
       </table>
       <p class="score-note">İlk bitiren en çok puanı alır. 👑 = papazda kalma sayısı.</p>
+      <h3 class="chat-title">💬 Sohbet</h3>
+      <div id="chatLog" class="chat-log"></div>
     </aside>
   </main>
 
@@ -129,11 +131,15 @@
       <div id="endActions"></div>
     </div>
   </div>
+
+  <!-- EMOJİ SOHBET -->
+  <button id="emojiBtn" class="emoji-btn" title="Emoji gönder">😀</button>
+  <div id="emojiPicker" class="emoji-picker"></div>
 </section>
 
 <div id="fx"></div>
 <div id="toasts"></div>
 
-<script src="game.js"></script>
+<script src="game.js?v=3"></script>
 </body>
 </html>

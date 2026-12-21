@@ -291,3 +291,51 @@ input:focus { border-color: var(--gold); }
   .bottombar { gap: 8px; padding: 6px 10px 10px; }
   .status { flex-basis: 100%; text-align: center; order: 3; }
 }
+
+/* ---------- EMOJİ SOHBET ---------- */
+.emoji-btn {
+  position: fixed; right: 16px; bottom: 64px; z-index: 65; width: 54px; height: 54px; border-radius: 50%;
+  border: 2px solid var(--gold); background: #13392a; font-size: 1.7rem; cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0,0,0,.5); transition: transform .15s;
+}
+.emoji-btn:hover { transform: scale(1.08); }
+.emoji-btn.ping { animation: ping .6s; }
+@keyframes ping { 40% { transform: scale(1.25) rotate(-10deg); } }
+.emoji-picker {
+  position: fixed; right: 16px; bottom: 126px; z-index: 66; width: 290px; max-width: calc(100vw - 32px);
+  display: none; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 10px;
+  background: var(--panel); border: 1px solid rgba(244,197,66,.35); border-radius: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.6);
+}
+.emoji-picker.open { display: grid; animation: popin .25s cubic-bezier(.2,1.4,.5,1); }
+.emoji-opt { font-size: 1.6rem; background: none; border: 0; border-radius: 10px; padding: 4px; cursor: pointer; transition: transform .12s, background .12s; }
+.emoji-opt:hover { background: rgba(255,255,255,.1); transform: scale(1.2); }
+.emoji-opt:active { transform: scale(.9); }
+.emoji-bubble {
+  position: fixed; z-index: 64; pointer-events: none; transform: translate(-50%, -100%);
+  background: #fff; color: #222; border-radius: 18px; padding: 4px 10px; box-shadow: 0 6px 18px rgba(0,0,0,.45);
+  display: flex; align-items: center; gap: 6px; animation: bubble 2.6s ease forwards;
+}
+.emoji-bubble::after {
+  content: ""; position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%);
+  border: 8px solid transparent; border-bottom: 0; border-top-color: #fff;
+}
+.emoji-bubble.floating::after { display: none; }
+.eb-emoji { font-size: 2rem; line-height: 1.1; }
+.eb-name { font-size: .8rem; font-weight: 700; }
+@keyframes bubble {
+  0% { opacity: 0; transform: translate(-50%, -80%) scale(.4); }
+  12% { opacity: 1; transform: translate(-50%, -100%) scale(1.15); }
+  22% { transform: translate(-50%, -100%) scale(1); }
+  80% { opacity: 1; transform: translate(-50%, -125%); }
+  100% { opacity: 0; transform: translate(-50%, -150%); }
+}
+.chat-title { margin: 18px 0 6px !important; font-size: 1rem; }
+.chat-log { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; font-size: .85rem; }
+.chat-line { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 8px; background: rgba(255,255,255,.04); }
+.chat-line b { color: var(--muted); font-weight: 600; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-line.me b { color: var(--gold); }
+.chat-line span { font-size: 1.25rem; }
+@media (max-width: 600px) {
+  .emoji-btn { width: 46px; height: 46px; font-size: 1.4rem; right: 10px; bottom: 96px; }
+  .emoji-picker { right: 10px; bottom: 150px; }
+}

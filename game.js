@@ -14,6 +14,7 @@ const SUIT_SYM = { S: '♠', H: '♥', D: '♦', C: '♣' };
 const RANKS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 const RANK_LABEL = { J: 'J', Q: 'Q', K: 'K', A: 'A' };
 const COLORS = ['#e74c3c', '#3498db', '#9b59b6', '#e67e22', '#1abc9c', '#e84393', '#f1c40f', '#2ecc71'];
+const EMOJIS = ['😀','😂','🤣','😎','😍','😘','🤔','😏','😬','😱','😭','😡','🤯','🥳','😴','🙄','👍','👎','👏','🙏','💪','🔥','❤️','💔','🎉','👑','🃏','🍀','😈','🤡'];
 const PAIR_COLORS = ['#4cd28a', '#54a0ff', '#ff9f43', '#ee5df0', '#00d2d3', '#feca57', '#ff6b6b', '#c8d6e5'];
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -158,6 +159,15 @@ function hostHandle(pid, msg) {
       if (pid !== H.me || msg.pid === H.me) return;
       hostKick(msg.pid);
       break;
+    case 'emoji': {
+      if (!EMOJIS.includes(msg.e)) return;
+      const now = Date.now();
+      p.emojiTimes = (p.emojiTimes || []).filter(t => now - t < 4000);
+      if (p.emojiTimes.length >= 5) return;   // flood koruması
+      p.emojiTimes.push(now);
+      hostSendAll({ t: 'emoji', pid, e: msg.e });
+      break;
+    }
     case 'close':
       if (pid !== H.me) return;
       hostCloseRoom();
@@ -369,6 +379,13 @@ function viewFor(pid) {
   };
 }
 
+function hostSendAll(obj) {
+  for (const p of H.players) {
+    if (p.id === H.me) setTimeout(() => clientReceive(obj), 0);
+    else if (H.conns[p.id] && H.conns[p.id].open) { try { H.conns[p.id].send(obj); } catch (e) {} }
+  }
+}
+
 function hostBroadcast() {
   if (!H) return;
   for (const p of H.players) {
@@ -435,6 +452,8 @@ function clientReceive(msg) {
   if (msg.t === 'state') {
     pending++;
     queue = queue.then(() => applyState(msg.s)).catch(e => console.error(e)).finally(() => pending--);
+  } else if (msg.t === 'emoji') {
+    showEmoji(msg.pid, msg.e);
   } else if (msg.t === 'closed') {
     goHome('Oda yönetici tarafından kapatıldı.');
   } else if (msg.t === 'kicked') {
@@ -450,6 +469,7 @@ function goHome(message) {
   try { C.peer && C.peer.destroy(); } catch (e) {}
   C = { conn: null, peer: null, isHost: false, code: null, name: '', closing: false, retries: 0 };
   S = null; lastSeq = -1; queue = Promise.resolve(); pending = 0;
+  chatLog.length = 0; $('#chatLog').innerHTML = ''; $('#emojiPicker').classList.remove('open');
   $('#lobby').classList.add('hidden');
   $('#endOverlay').classList.add('hidden');
   showScreen('home');
@@ -894,6 +914,48 @@ $('#nameInput').addEventListener('keydown', e => { if (e.key === 'Enter') ($('#c
 
 $('#copyLinkBtn').onclick = copyInvite;
 $('#lobbyCopy').onclick = copyInvite;
+/* ---------- EMOJİ SOHBET ---------- */
+const chatLog = [];
+function showEmoji(pid, e) {
+  if (!S) return;
+  const name = pname(pid);
+  chatLog.push({ name, e, me: pid === S.me });
+  if (chatLog.length > 40) chatLog.shift();
+  $('#chatLog').innerHTML = chatLog.map(m => `<div class="chat-line${m.me ? ' me' : ''}"><b>${esc(m.name)}</b><span>${m.e}</span></div>`).join('');
+  $('#chatLog').scrollTop = 1e6;
+  // koltuğun üstünde baloncuk
+  const lobbyOpen = !$('#lobby').classList.contains('hidden') || !$('#endOverlay').classList.contains('hidden');
+  const anchor = lobbyOpen ? null : seatEl(pid);
+  const b = document.createElement('div');
+  b.className = 'emoji-bubble';
+  b.innerHTML = `<span class="eb-emoji">${e}</span>${anchor ? '' : `<span class="eb-name">${esc(name)}</span>`}`;
+  if (anchor) {
+    const r = anchor.getBoundingClientRect();
+    b.style.left = (r.left + r.width / 2) + 'px';
+    b.style.top = (r.top - 6) + 'px';
+  } else {
+    b.classList.add('floating');
+    b.style.left = (20 + Math.random() * 60) + '%';
+    b.style.top = '70%';
+  }
+  document.body.appendChild(b);
+  setTimeout(() => b.remove(), 2600);
+  if (pid !== S.me && !$('#emojiPicker').classList.contains('open')) {
+    $('#emojiBtn').classList.add('ping'); setTimeout(() => $('#emojiBtn').classList.remove('ping'), 700);
+  }
+}
+
+$('#emojiPicker').innerHTML = EMOJIS.map(e => `<button class="emoji-opt" data-emoji="${e}">${e}</button>`).join('');
+$('#emojiBtn').onclick = ev => { ev.stopPropagation(); $('#emojiPicker').classList.toggle('open'); };
+$('#emojiPicker').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-emoji]'); if (!b) return;
+  ev.stopPropagation();
+  send({ t: 'emoji', e: b.dataset.emoji });
+});
+document.addEventListener('click', ev => {
+  if (!ev.target.closest('#emojiPicker') && !ev.target.closest('#emojiBtn')) $('#emojiPicker').classList.remove('open');
+});
+
 $('#scoreToggle').onclick = () => $('#scorePanel').classList.toggle('open');
 
 $('#leaveBtn').onclick = () => {
