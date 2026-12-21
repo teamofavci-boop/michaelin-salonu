@@ -929,10 +929,18 @@ function showEmoji(pid, e) {
   const b = document.createElement('div');
   b.className = 'emoji-bubble';
   b.innerHTML = `<span class="eb-emoji">${e}</span>${anchor ? '' : `<span class="eb-name">${esc(name)}</span>`}`;
+  const narrow = innerWidth <= 820;
   if (anchor) {
-    const r = anchor.getBoundingClientRect();
-    b.style.left = (r.left + r.width / 2) + 'px';
-    b.style.top = (r.top - 6) + 'px';
+    const av = anchor.querySelector('.avatar') || anchor;
+    const r = av.getBoundingClientRect();
+    const x = Math.min(innerWidth - 44, Math.max(44, r.left + r.width / 2));
+    b.style.left = x + 'px';
+    if (r.top < 120) {            // ekranın üstündeki koltuk: baloncuk aşağı açılsın
+      b.classList.add('below');
+      b.style.top = (r.bottom + 8) + 'px';
+    } else {
+      b.style.top = (r.top - 8) + 'px';
+    }
   } else {
     b.classList.add('floating');
     b.style.left = (20 + Math.random() * 60) + '%';
@@ -940,6 +948,8 @@ function showEmoji(pid, e) {
   }
   document.body.appendChild(b);
   setTimeout(() => b.remove(), 2600);
+  // Telefonda sohbet paneli kapalı olduğundan mesajı bildirim olarak da göster
+  if (narrow && pid !== S.me) toast(name + ': ' + e);
   if (pid !== S.me && !$('#emojiPicker').classList.contains('open')) {
     $('#emojiBtn').classList.add('ping'); setTimeout(() => $('#emojiBtn').classList.remove('ping'), 700);
   }
@@ -951,6 +961,7 @@ $('#emojiPicker').addEventListener('click', ev => {
   const b = ev.target.closest('[data-emoji]'); if (!b) return;
   ev.stopPropagation();
   send({ t: 'emoji', e: b.dataset.emoji });
+  if (innerWidth <= 820) $('#emojiPicker').classList.remove('open');  // telefonda kendi baloncuğun görünsün
 });
 document.addEventListener('click', ev => {
   if (!ev.target.closest('#emojiPicker') && !ev.target.closest('#emojiBtn')) $('#emojiPicker').classList.remove('open');

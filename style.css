@@ -335,7 +335,23 @@ input:focus { border-color: var(--gold); }
 .chat-line b { color: var(--muted); font-weight: 600; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-line.me b { color: var(--gold); }
 .chat-line span { font-size: 1.25rem; }
-@media (max-width: 600px) {
-  .emoji-btn { width: 46px; height: 46px; font-size: 1.4rem; right: 10px; bottom: 96px; }
-  .emoji-picker { right: 10px; bottom: 150px; }
+.emoji-bubble.below { transform: translate(-50%, 0); animation-name: bubble-down; }
+.emoji-bubble.below::after { bottom: auto; top: -7px; border-top: 0; border-bottom: 8px solid #fff; }
+@keyframes bubble-down {
+  0% { opacity: 0; transform: translate(-50%, -20%) scale(.4); }
+  12% { opacity: 1; transform: translate(-50%, 0) scale(1.15); }
+  22% { transform: translate(-50%, 0) scale(1); }
+  80% { opacity: 1; transform: translate(-50%, 20%); }
+  100% { opacity: 0; transform: translate(-50%, 40%); }
 }
+@media (max-width: 600px) {
+  /* düğme kartların üstüne binmesin: alt çubuğun sağ köşesine */
+  .emoji-btn { width: 44px; height: 44px; font-size: 1.35rem; right: 10px; bottom: 10px; }
+  .emoji-picker { right: 10px; bottom: 62px; grid-template-columns: repeat(6, 1fr); }
+  .emoji-opt { font-size: 1.5rem; padding: 6px 2px; }
+  .bottombar { padding-right: 62px; }
+  .toggle-label { font-size: .85rem; }
+}
+
+.emoji-btn, .emoji-opt, .btn, .card { touch-action: manipulation; }
+@media (max-width: 600px) { #toasts { top: 32%; } .toast { white-space: normal; max-width: 90vw; text-align: center; } }
