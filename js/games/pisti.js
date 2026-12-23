@@ -41,7 +41,7 @@ function play(ctx, G, pid, card) {
     G.captured[pid].push(...taken);
     if (pts) { G.pisti[pid] += pts; G.pistiN[pid]++; }
     G.table = []; G.closed = 0; G.lastTaker = pid;
-    ctx.ev({ type: 'play', pid, card, capture: true, pisti: pts, n: taken.length });
+    ctx.ev({ type: 'play', pid, card, capture: true, pisti: pts, n: taken.length, top });
   } else {
     G.table.push(card);
     ctx.ev({ type: 'play', pid, card, capture: false });
@@ -196,7 +196,7 @@ async function animate(events, s, prev, api) {
       await U.fly(from, U.rect($('#psPile')), cardHTML(e.card), { duration: 450, rotate: 6, flip: e.pid !== s.me });
       if (e.capture) {
         $('#psPile').insertAdjacentHTML('beforeend', cardHTML(e.card, 'style="transform:translate(10px,-4px)"'));
-        if (e.pisti) { U.bigText(e.pisti === 20 ? 'VALE PİŞTİ! +20' : 'PİŞTİ! +10', 'pisti'); await U.sleep(600); }
+        if (e.pisti) await pistiSlam(e.top, e.card, e.pisti, api.name(e.pid, s), e.pid === s.me);
         else await U.sleep(250);
         const pileR = U.rect($('#psPile'));
         $('#psPile').innerHTML = '';
@@ -219,6 +219,24 @@ async function animate(events, s, prev, api) {
   }
 }
 
+// Pişti: iki kart dönerek ekrana çarpar
+async function pistiSlam(top, card, pts, who, mine) {
+  const box = $('#kingSlam');
+  box.classList.add('pisti-slam');
+  box.innerHTML = `<div class="ps-slam-cards">
+      <div class="slam-card c1">${U.cardHTML(top || card, '', 'slam')}</div>
+      <div class="slam-card c2">${U.cardHTML(card, '', 'slam')}</div>
+    </div>
+    <div class="slam-text">${pts === 20 ? 'VALE PİŞTİ!' : 'PİŞTİ!'} <span class="pts">+${pts}</span></div>
+    <div class="slam-who">${mine ? '🎉 Sen yaptın!' : esc(who)}</div>`;
+  box.classList.remove('hidden');
+  if (navigator.vibrate) { try { navigator.vibrate([60, 40, 120]); } catch (e) {} }
+  setTimeout(() => document.body.classList.add('shake'), 1000);
+  setTimeout(() => document.body.classList.remove('shake'), 1550);
+  await U.sleep(2300);
+  box.classList.add('hidden'); box.classList.remove('pisti-slam'); box.innerHTML = '';
+}
+
 GAMES.pisti = {
   meta: {
     id: 'pisti', title: 'Pişti', icon: '🂡', min: 2, max: 4, seats: 4, teams: true, turnMs: 25000, botDelay: 1000,
@@ -228,5 +246,6 @@ GAMES.pisti = {
   },
   start, turn: G => G.over ? null : G.turn, action, bot, view,
   client: { render, animate, status },
+  _slam: pistiSlam,
 };
 })();

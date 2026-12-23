@@ -641,3 +641,26 @@ body.ok-drag-draw .rack { outline: 3px dashed rgba(244,197,66,.7); outline-offse
 
 .btn.danger { background: #8e2433; color: #fff; }
 .btn.danger:hover { background: #a82b3d; }
+
+/* Pişti çarpma animasyonu */
+.king-slam.pisti-slam { background: radial-gradient(rgba(180,120,0,.5), rgba(0,0,0,.85)); }
+.ps-slam-cards { position: relative; width: 300px; height: 230px; display: flex; justify-content: center; align-items: center; }
+.ps-slam-cards .slam-card { position: absolute; }
+.ps-slam-cards .slam-card.c1 { animation: slamspinL 1.05s cubic-bezier(.5,0,.75,0) forwards; }
+.ps-slam-cards .slam-card.c2 { animation: slamspinR 1.05s .08s cubic-bezier(.5,0,.75,0) both; }
+@keyframes slamspinL {
+  0% { transform: translate(-260px, -160px) translateZ(-1200px) rotateY(0) rotateZ(-60deg) scale(.2); opacity: 0; }
+  15% { opacity: 1; }
+  88% { transform: translate(-40px, 0) translateZ(0) rotateY(1080deg) rotateZ(-14deg) scale(1.15); }
+  100% { transform: translate(-50px, 0) rotateY(1080deg) rotateZ(-12deg) scale(1); }
+}
+@keyframes slamspinR {
+  0% { transform: translate(260px, -160px) translateZ(-1200px) rotateY(0) rotateZ(60deg) scale(.2); opacity: 0; }
+  15% { opacity: 1; }
+  88% { transform: translate(40px, 0) translateZ(0) rotateY(-1080deg) rotateZ(14deg) scale(1.15); }
+  100% { transform: translate(50px, 0) rotateY(-1080deg) rotateZ(12deg) scale(1); }
+}
+.pisti-slam .slam-text { color: #ffe08a; text-shadow: 0 4px 0 #8a5a00, 0 0 28px #ffcf3b; animation-delay: 1s; }
+.pisti-slam .slam-text .pts { color: #fff; }
+.slam-who { font-weight: 800; color: #fff; font-size: 1.1rem; opacity: 0; animation: slamtext .4s 1.2s ease forwards; }
+@media (max-width: 600px) { .ps-slam-cards { transform: scale(.8); } }
