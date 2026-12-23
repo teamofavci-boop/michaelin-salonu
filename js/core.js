@@ -11,6 +11,11 @@ const PEER_PREFIX = 'michaelsalon-v1-';
 const MAX_ROOM = 8;
 const BOT_NAMES = ['Ahmet', 'Elif', 'Can', 'Zeynep', 'Mert', 'Ayşe', 'Emre', 'Deniz', 'Burak', 'Selin', 'Kerem', 'Ece', 'Ozan', 'Defne'];
 const EMOJIS = ['😀','😂','🤣','😎','😍','😘','🤔','😏','😬','😱','😭','😡','🤯','🥳','😴','🙄','👍','👎','👏','🙏','💪','🔥','❤️','💔','🎉','👑','🃏','🍀','😈','🤡'];
+// Eşli oyunda takım arkadaşına hazır mesajlar (yalnızca takım görür)
+const TEAM_MSGS = {
+  okey: ['Biteyim mi?', 'Elin nasıl?', 'Bitmeye yakınım', 'Bitebilirim!', 'Okeyim var 🀄', 'Elim kötü', 'Bekle, bitme', 'Sen bit!', 'Çifte gidiyorum', 'Ne atayım?'],
+  pisti: ['Keseyim mi?', 'Kes!', 'Kesme, bekle', 'Valem (joker) var', 'Valem yok', 'Elin nasıl?', 'Sağlamın var mı?', 'Sağlamım var', 'Pişti kolluyorum', 'Valeyi sakla'],
+};
 const GAME_ORDER = ['papaz', 'okey', 'pisti', 'bloom'];
 
 let CID = sessionStorage.getItem('ms_cid');
@@ -184,6 +189,23 @@ function hostHandle(pid, msg) {
       if (arr.length >= 5) return;
       arr.push(now); H.chatTimes[pid] = arr;
       hostSendAll({ t: 'emoji', pid, e: msg.e });
+      break;
+    }
+    case 'team': {
+      const list = TEAM_MSGS[H.gameId], G = H.G;
+      if (!list || !G || !G.team || G.team[pid] === undefined || H.phase !== 'playing') return;
+      const i = msg.i | 0; if (i < 0 || i >= list.length) return;
+      const now = Date.now();
+      const arr = (H.chatTimes[pid] || []).filter(t => now - t < 4000);
+      if (arr.length >= 5) return;
+      arr.push(now); H.chatTimes[pid] = arr;
+      hostSendTeam(pid, i);
+      // takım arkadaşı botsa eline bakıp cevap versin
+      const m = mod();
+      G.order.filter(id => id !== pid && G.team[id] === G.team[pid] && hp(id) && hp(id).bot).forEach(bot => {
+        const r = m.teamReply ? m.teamReply(G, bot, i) : null;
+        if (r !== null && r !== undefined) setTimeout(() => { if (H && H.G === G) hostSendTeam(bot, r); }, 900 + Math.random() * 900);
+      });
       break;
     }
     case 'close': if (isHost) hostCloseRoom(); break;
@@ -378,6 +400,16 @@ function hostSendAll(obj) {
   }
 }
 
+function hostSendTeam(pid, i) {
+  const G = H.G; if (!G || !G.team) return;
+  const obj = { t: 'team', pid, i, game: H.gameId };
+  for (const id of G.order) {
+    if (G.team[id] !== G.team[pid]) continue;
+    if (id === H.me) setTimeout(() => clientReceive(obj), 0);
+    else if (H.conns[id] && H.conns[id].open) { try { H.conns[id].send(obj); } catch (e) {} }
+  }
+}
+
 function hostBroadcast() {
   if (!H) return;
   for (const p of H.players) {
@@ -434,6 +466,7 @@ function clientReceive(msg) {
     pending++;
     queue = queue.then(() => applyState(msg.s)).catch(e => console.error(e)).finally(() => pending--);
   } else if (msg.t === 'emoji') showEmoji(msg.pid, msg.e);
+  else if (msg.t === 'team' && TEAM_MSGS[msg.game] && TEAM_MSGS[msg.game][msg.i]) showEmoji(msg.pid, TEAM_MSGS[msg.game][msg.i], true);
   else if (msg.t === 'closed') goHome('Oda yönetici tarafından kapatıldı.');
   else if (msg.t === 'kicked') goHome('Yönetici seni odadan çıkardı.');
   else if (msg.t === 'error') goHome(msg.msg);
@@ -488,6 +521,7 @@ async function applyState(s) {
   const g = GAMES[s.gameId];
   const prev = S;
   updateLeaveLabel();
+  updatePicker(s);
   if (s.phase !== 'lobby') $('#lobby').classList.add('hidden');
   if (s.phase === 'playing') $('#endOverlay').classList.add('hidden');
   if (g && g.client.animate && animate && s.game) {
@@ -665,10 +699,10 @@ window.SALON_holdEnd = v => { renderEnd._hold = v; if (!v) render(); };
 
 /* ---------- EMOJİ SOHBET ---------- */
 const chatLog = [];
-function showEmoji(pid, e) {
+function showEmoji(pid, e, team) {
   if (!S) return;
   const name = api.name(pid);
-  chatLog.push({ name, e, me: pid === S.me });
+  chatLog.push({ name, e: team ? '👥 ' + esc(e) : e, me: pid === S.me });
   if (chatLog.length > 40) chatLog.shift();
   $('#chatLog').innerHTML = chatLog.map(m => `<div class="chat-line${m.me ? ' me' : ''}"><b>${esc(m.name)}</b><span>${m.e}</span></div>`).join('');
   $('#chatLog').scrollTop = 1e6;
@@ -676,8 +710,8 @@ function showEmoji(pid, e) {
   const anchor = overlayOpen ? null : api.seatEl(pid);
   const narrow = innerWidth <= 820;
   const b = document.createElement('div');
-  b.className = 'emoji-bubble';
-  b.innerHTML = `<span class="eb-emoji">${e}</span>${anchor ? '' : `<span class="eb-name">${esc(name)}</span>`}`;
+  b.className = 'emoji-bubble' + (team ? ' team-bubble' : '');
+  b.innerHTML = `<span class="eb-emoji">${team ? '👥 ' + esc(e) : e}</span>${anchor ? '' : `<span class="eb-name">${esc(name)}</span>`}`;
   if (anchor) {
     const av = anchor.querySelector('.avatar') || anchor;
     const r = av.getBoundingClientRect();
@@ -690,16 +724,29 @@ function showEmoji(pid, e) {
     b.style.top = '70%';
   }
   document.body.appendChild(b);
-  setTimeout(() => b.remove(), 2600);
-  if (narrow && pid !== S.me) toast(name + ': ' + e);
+  setTimeout(() => b.remove(), team ? 3600 : 2600);
+  if ((narrow || team) && pid !== S.me) toast((team ? '👥 ' : '') + esc(name) + ': ' + (team ? esc(e) : e));
   if (pid !== S.me && !$('#emojiPicker').classList.contains('open')) {
     $('#emojiBtn').classList.add('ping'); setTimeout(() => $('#emojiBtn').classList.remove('ping'), 700);
   }
 }
 
-$('#emojiPicker').innerHTML = EMOJIS.map(e => `<button class="emoji-opt" data-emoji="${e}">${e}</button>`).join('');
+let pickerKey = '';
+function updatePicker(s) {
+  const g = s && s.game, list = s && TEAM_MSGS[s.gameId];
+  const inTeam = !!(list && g && g.team && g.team[s.me] !== undefined && s.phase === 'playing');
+  const key = inTeam ? s.gameId : '';
+  if (key === pickerKey && $('#emojiPicker').innerHTML) return;
+  pickerKey = key;
+  $('#emojiPicker').innerHTML = (inTeam ? `<div class="team-msgs"><div class="tm-title">👥 Takım arkadaşına (yalnız o görür)</div>${list.map((t, i) => `<button class="tm-opt" data-tmsg="${i}">${esc(t)}</button>`).join('')}</div>` : '')
+    + `<div class="emoji-grid">${EMOJIS.map(e => `<button class="emoji-opt" data-emoji="${e}">${e}</button>`).join('')}</div>`;
+  $('#emojiBtn').classList.toggle('team-on', inTeam);
+}
+updatePicker(null);
 $('#emojiBtn').onclick = ev => { ev.stopPropagation(); $('#emojiPicker').classList.toggle('open'); };
 $('#emojiPicker').addEventListener('click', ev => {
+  const tm = ev.target.closest('[data-tmsg]');
+  if (tm) { ev.stopPropagation(); send({ t: 'team', i: +tm.dataset.tmsg }); $('#emojiPicker').classList.remove('open'); return; }
   const b = ev.target.closest('[data-emoji]'); if (!b) return;
   ev.stopPropagation();
   send({ t: 'emoji', e: b.dataset.emoji });

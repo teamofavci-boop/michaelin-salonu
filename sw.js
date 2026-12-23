@@ -1,7 +1,7 @@
 /* Michael'ın Salonu – çevrim dışı önbellek (önce önbellek, arkada güncelle) */
-const CACHE = 'ms-v13';
-const SHELL = ['./', 'index.html', 'style.css?v=13', 'js/util.js?v=13', 'js/core.js?v=13',
-  'js/games/papaz.js?v=13', 'js/games/pisti.js?v=13', 'js/games/bloom.js?v=13', 'js/games/okey.js?v=13',
+const CACHE = 'ms-v14';
+const SHELL = ['./', 'index.html', 'style.css?v=14', 'js/util.js?v=14', 'js/core.js?v=14',
+  'js/games/papaz.js?v=14', 'js/games/pisti.js?v=14', 'js/games/bloom.js?v=14', 'js/games/okey.js?v=14',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
 self.addEventListener('install', e => {

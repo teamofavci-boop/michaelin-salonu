@@ -671,3 +671,27 @@ body.ok-drag-draw .rack { outline: 3px dashed rgba(244,197,66,.7); outline-offse
 .felt.turn-me::after { opacity: 1; background: radial-gradient(ellipse at center, rgba(255,214,80,.55), rgba(244,180,40,.35) 55%, rgba(244,180,40,.15)); animation: feltglow 1.4s ease-in-out infinite; }
 .felt.turn-other::after { opacity: 1; background: radial-gradient(circle at var(--tx, 50%) var(--ty, 0%), rgba(255,214,80,.55), rgba(255,214,80,.18) 28%, transparent 48%); animation: feltglow 1.4s ease-in-out infinite; }
 @keyframes feltglow { 50% { filter: brightness(1.35); opacity: .75; } }
+
+/* Okey: araç çubuğu istakanın üstünde, büyük düğmeler; büyük taşlar */
+.ok-tools { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; padding: 6px 10px 2px; }
+.btn.tool { padding: 10px 14px; font-size: .95rem; font-weight: 800; border-radius: 12px; min-height: 42px; }
+.btn.tool:disabled { opacity: .45; }
+@media (min-width: 601px) { .rack { --tw: 46px; } .rack .tile { --tw: 46px; } }
+.rack .slot { min-height: calc(var(--tw) * 1.42); }
+.rack .tile.selected { transform: translateY(-8px) !important; }
+.drag-ghost.tile { --tw: 54px; }
+@media (max-width: 600px) {
+  .ok-tools { gap: 5px; padding: 4px 4px 2px; flex-wrap: nowrap; }
+  .btn.tool { padding: 9px 6px; font-size: .78rem; min-height: 40px; flex: 1; white-space: nowrap; }
+  .drag-ghost.tile { --tw: 40px; }
+}
+
+/* Takım hazır mesajları */
+.emoji-picker .team-msgs { display: flex; flex-wrap: wrap; gap: 5px; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,.12); }
+.tm-title { width: 100%; font-size: .72rem; color: var(--muted); font-weight: 700; }
+.tm-opt { background: #1f4fb0; color: #fff; border: 0; border-radius: 14px; padding: 7px 10px; font-size: .8rem; font-weight: 700; cursor: pointer; }
+.tm-opt:hover { background: #2a63d6; }
+.emoji-grid { display: contents; }
+.emoji-bubble.team-bubble .eb-emoji { font-size: .9rem; font-weight: 800; background: #1f4fb0; color: #fff; padding: 6px 10px; border-radius: 14px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.4); }
+.emoji-btn.team-on::after { content: "👥"; position: absolute; right: -4px; top: -6px; font-size: .8rem; }
+.emoji-picker .team-msgs { grid-column: 1 / -1; max-height: 40vh; overflow-y: auto; }

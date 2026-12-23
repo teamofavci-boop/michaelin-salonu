@@ -246,6 +246,12 @@ GAMES.pisti = {
   },
   start, turn: G => G.over ? null : G.turn, action, bot, view,
   client: { render, animate, status },
+  teamReply: (G, bot, i) => {
+    const h = G.hands[bot] || [], top = G.table[G.table.length - 1];
+    if (i === 0) return 1;                                     // Keseyim mi? → Kes!
+    if (i === 5 || i === 6) return h.some(c => U.rankOf(c) === 'J') ? 3 : (top && h.some(c => U.rankOf(c) === U.rankOf(top)) ? 7 : 4);
+    return null;
+  },
   _slam: pistiSlam,
 };
 })();

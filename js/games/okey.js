@@ -305,14 +305,17 @@ function skeleton() {
       </div>
       <div id="okDiscards"></div>
     </div>
+    <div class="ok-tools">
+      <button class="btn tool" data-arr="run">🔢 Seri diz</button>
+      <button class="btn tool" data-arr="group">🎨 Grup diz</button>
+      <button class="btn tool" data-arr="pairs">👯 Çift diz</button>
+      <button id="okDiscardBtn" class="btn tool">⬇ At</button>
+      <button id="okFinishBtn" class="btn tool primary">🏁 Bitir</button>
+    </div>
     <div class="rack-wrap"><div id="okRack" class="rack"></div></div>
   </div>`;
-  $('#controls').innerHTML = `<button class="btn small" data-arr="run">Seri diz</button>
-    <button class="btn small" data-arr="group">Grup diz</button>
-    <button class="btn small" data-arr="pairs">Çift diz</button>
-    <button id="okDiscardBtn" class="btn small">⬆ At</button>
-    <button id="okFinishBtn" class="btn small primary">🏁 Bitir</button>`;
-  $('#controls').addEventListener('click', e => {
+  $('#controls').innerHTML = '';
+  $('#gameArea .ok-tools').addEventListener('click', e => {
     const b = e.target.closest('[data-arr]');
     const s = SALON.S;
     if (b && s && s.game && s.game.hand) { arrange(s.game.hand, s.game.okey, b.dataset.arr); render(s, SALON); }
@@ -332,8 +335,24 @@ function skeleton() {
     if (e.target.closest('.ok-discard.can-take') && myTurn && g.phase === 'draw') return SALON.act({ type: 'drawLeft' });
     if (e.target.closest(`.ok-discard[data-dpid="${s.me}"]`) && sel) return doDiscard(sel, false);
     if (e.target.closest('#okCenter') && sel && g.phase === 'discard') return doDiscard(sel, true);
+    const slot = e.target.closest('#okRack .slot');
+    if (slot && sel && !slot.querySelector('.tile')) { moveTile(sel, +slot.dataset.slot); sel = null; render(s, SALON); }
   });
   setupDrag();
+}
+
+// Taşı yuvaya koy: yuva doluysa o sıradaki taşları kaydırarak araya sok
+function moveTile(tid, to) {
+  const from = rack.indexOf(tid); if (from < 0 || from === to) return;
+  rack[from] = null;
+  if (!rack[to]) { rack[to] = tid; return; }
+  const R = ROW(), rowStart = Math.floor(to / R) * R, rowEnd = rowStart + R - 1;
+  let gap = -1;
+  for (let i = to + 1; i <= rowEnd; i++) if (!rack[i]) { gap = i; break; }
+  if (gap >= 0) { for (let i = gap; i > to; i--) rack[i] = rack[i - 1]; rack[to] = tid; return; }
+  for (let i = to - 1; i >= rowStart; i--) if (!rack[i]) { gap = i; break; }
+  if (gap >= 0) { for (let i = gap; i < to; i++) rack[i] = rack[i + 1]; rack[to] = tid; return; }
+  rack[from] = rack[to]; rack[to] = tid;                     // sıra dolu: yer değiştir
 }
 
 function doDiscard(tile, finish) {
@@ -366,7 +385,7 @@ function setupDrag() {
   });
   area.addEventListener('pointermove', e => {
     if (!drag) return;
-    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 8) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 5) return;
     const s = SALON.S, g = s.game, myTurn = s.turn === s.me && s.phase === 'playing';
     if (!drag.moved) {
       if (drag.kind === 'draw' && !(myTurn && g.phase === 'draw')) { drag = null; return; }
@@ -404,9 +423,8 @@ function setupDrag() {
     if (over.classList.contains('ok-discard')) return doDiscard(d.tid, false);
     if (over.id === 'okCenter') return doDiscard(d.tid, true);
     if (over.classList.contains('slot')) {
-      const to = +over.dataset.slot, from = rack.indexOf(d.tid);
-      if (from < 0) return;
-      [rack[from], rack[to]] = [rack[to], rack[from]];
+      moveTile(d.tid, +over.dataset.slot);
+      sel = null;
       render(s, SALON);
     }
   };
@@ -521,5 +539,6 @@ GAMES.okey = {
   start, turn: G => G.over ? null : G.turn, action, bot, view, filterEvent,
   client: { render, animate, status },
   winType, uncovered,
+  teamReply: (G, bot, i) => i === 0 ? 7 : i === 1 ? (uncovered(G.hands[bot], G.okey) <= 2 ? 2 : 5) : i === 9 ? null : null,
 };
 })();
