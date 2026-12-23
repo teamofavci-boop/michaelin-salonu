@@ -253,7 +253,7 @@ function tileHTML(t, ok, extra = '', cls = '') {
 
 let rack = new Array(30).fill(null), rackHandKey = '', sel = null;
 const SLOTS = 30;
-const ROW = () => (window.matchMedia && matchMedia('(max-width: 600px)').matches) ? 10 : 15;
+const ROW = () => 15;
 
 function syncRack(hand) {
   const set = new Set(hand);

@@ -1,7 +1,7 @@
 /* Michael'ın Salonu – çevrim dışı önbellek (önce önbellek, arkada güncelle) */
-const CACHE = 'ms-v7';
-const SHELL = ['./', 'index.html', 'style.css?v=7', 'js/util.js?v=7', 'js/core.js?v=7',
-  'js/games/papaz.js?v=7', 'js/games/pisti.js?v=7', 'js/games/bloom.js?v=7', 'js/games/okey.js?v=7',
+const CACHE = 'ms-v9';
+const SHELL = ['./', 'index.html', 'style.css?v=9', 'js/util.js?v=9', 'js/core.js?v=9',
+  'js/games/papaz.js?v=9', 'js/games/pisti.js?v=9', 'js/games/bloom.js?v=9', 'js/games/okey.js?v=9',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
 self.addEventListener('install', e => {
@@ -21,8 +21,7 @@ self.addEventListener('fetch', e => {
       .catch(() => caches.match('./').then(r => r || caches.match('index.html'))));
     return;
   }
-  e.respondWith(caches.match(req).then(hit => {
-    const net = fetch(req).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(req, c)); } return r; }).catch(() => hit);
-    return hit || net;
-  }));
+  // Her şey önce ağdan (güncel sürüm hemen gelsin), ağ yoksa önbellekten
+  e.respondWith(fetch(req).then(r => { if (r.ok) { const c = r.clone(); caches.open(CACHE).then(x => x.put(req, c)); } return r; })
+    .catch(() => caches.match(req)));
 });

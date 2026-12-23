@@ -35,6 +35,9 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setTextZoom(100);                                   // telefonun yazı boyutu ayarı düzeni bozmasın
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(true);
         s.setUserAgentString(s.getUserAgentString() + " MichaelinSalonuApp");
 
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
@@ -93,6 +96,13 @@ public class MainActivity extends Activity {
 
     /** Sayfadan çağrılır: telefonun paylaş menüsünü açar (WhatsApp, SMS ...). */
     class Bridge {
+        /** Kurulu APK sürümü: sayfa daha yeni APK varsa güncelleme önerir. */
+        @JavascriptInterface
+        public int version() {
+            try { return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); }
+            catch (Exception e) { return 1; }
+        }
+
         @JavascriptInterface
         public void share(final String text) {
             runOnUiThread(() -> {

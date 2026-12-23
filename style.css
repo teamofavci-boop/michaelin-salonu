@@ -558,8 +558,10 @@ body.shake #game { animation: screenshake .55s; }
 /* ---------- Mobil ---------- */
 @media (max-width: 600px) {
   .game-picker { grid-template-columns: repeat(2, 1fr); }
-  .rack { --tw: calc((100vw - 52px) / 10); grid-template-columns: repeat(10, var(--tw)); gap: 3px 2px; padding: 4px 4px 6px; }
-  .rack .tile { --tw: calc((100vw - 52px) / 10); }
+  .rack { --tw: calc((100vw - 30px) / 15); grid-template-columns: repeat(15, var(--tw)); grid-auto-rows: calc(var(--tw) * 1.55); gap: 4px 1px; padding: 4px 3px 6px; }
+  .rack .tile { --tw: calc((100vw - 30px) / 15); height: calc(var(--tw) * 1.55); border-radius: 4px; }
+  .rack .tile .tn { font-size: calc(var(--tw) * .62); }
+  .rack .tile .td { font-size: calc(var(--tw) * .32); }
   .rack-wrap { flex-direction: column-reverse; align-items: center; gap: 4px; padding-top: 2px; }
   .my-discard { width: auto !important; height: auto !important; flex-direction: row; padding: 3px 14px; gap: 8px; }
   .tile .okb { display: none; }
@@ -578,3 +580,40 @@ body.shake #game { animation: screenshake .55s; }
 .lobby-panel { position: relative; }
 .lobby-back { position: absolute; top: 12px; left: 12px; background: rgba(255,255,255,.08); border: 1px solid #2b5442; color: var(--text); border-radius: 10px; padding: 6px 10px; font-weight: 700; cursor: pointer; font-size: .85rem; }
 .lobby-back:hover { background: rgba(255,255,255,.16); }
+
+/* Bloom sürükle-bırak */
+.bl #blHand .card { touch-action: none; cursor: grab; }
+.bl #blDeck, .bl #blPile, .bl #blInd { touch-action: none; }
+.card.dragging { opacity: .3; }
+.bl #blDeck { position: relative; }
+.finish-hint { display: none; position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); background: rgba(124,58,237,.92); color: #fff; font-size: .62rem; font-weight: 800; padding: 4px 6px; border-radius: 8px; text-align: center; width: 90%; pointer-events: none; }
+.bl #blDeck.finish-target .finish-hint { display: block; }
+.bl #blDeck.finish-target { outline: 3px dashed #a78bfa; outline-offset: 4px; border-radius: 10px; }
+body.drag-hand .bl #blPile, body.drag-draw .bl #handArea { outline: 3px dashed rgba(244,197,66,.6); outline-offset: 3px; border-radius: 10px; }
+.bl .drop-hover { outline: 3px solid var(--gold) !important; background: rgba(244,197,66,.15); }
+.bl #blDeck.drop-hover { outline-color: #c4b5fd !important; background: rgba(167,139,250,.25); }
+
+/* Mobil: alt çubuk tek satır, kartlar aşağıda kalsın; yazı boyutu büyük telefonlarda taşmasın */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (max-width: 600px) {
+  .bottombar { flex-wrap: nowrap; gap: 6px; padding: 4px 62px 6px 8px; display: grid; grid-template-columns: auto 1fr; grid-template-areas: "status status" "auto ctl"; row-gap: 4px; }
+  .bottombar .status { grid-area: status; text-align: center; font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .bottombar #autoplayWrap { grid-area: auto; gap: 4px; }
+  .bottombar #autoplayWrap .toggle-label { font-size: 0; }
+  .bottombar #autoplayWrap .toggle-label::before { content: "🤖 Oto"; font-size: .72rem; }
+  .bottombar #autoplayWrap .slider { width: 36px; height: 20px; }
+  .bottombar #autoplayWrap .slider::after { width: 14px; height: 14px; }
+  .bottombar #autoplayWrap input:checked + .slider::after { left: 19px; }
+  .bottombar .controls { grid-area: ctl; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  .bottombar .controls::-webkit-scrollbar { display: none; }
+  .bottombar .controls .btn.small { padding: 6px 8px; font-size: .74rem; white-space: nowrap; flex-shrink: 0; }
+  .bottombar .controls .toggle-label { font-size: .74rem; white-space: nowrap; }
+  .lobby-head { gap: 6px; }
+  .lobby-head h2 { font-size: 1.2rem; }
+}
+.lobby-head { display: flex; align-items: center; justify-content: center; gap: 10px; position: relative; margin-bottom: 4px; }
+.lobby-head h2 { margin: 0; flex: 1; text-align: center; white-space: nowrap; }
+.lobby-head .lobby-back { position: static; flex-shrink: 0; }
+.lobby-head::after { content: ""; width: 64px; flex-shrink: 1; }
+
+.update-banner { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 99; background: #7c3aed; color: #fff; text-decoration: none; text-align: center; padding: 12px; border-radius: 12px; font-size: .85rem; box-shadow: 0 8px 24px rgba(0,0,0,.5); }

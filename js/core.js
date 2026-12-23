@@ -629,6 +629,7 @@ function renderEnd(s, g, isHost) {
   if (s.phase !== 'roundEnd' || !s.summary) { end.classList.add('hidden'); return; }
   if (renderEnd._hold) return;               // özel animasyon (ör. papaz) bitene kadar bekle
   const wasHidden = end.classList.contains('hidden');
+  if (wasHidden) end.dataset.shownAt = Date.now();
   end.classList.remove('hidden');
   const sm = s.summary;
   $('#endTitle').innerHTML = sm.titleFor ? (sm.titleFor[s.me] || sm.title) : sm.title;
@@ -811,6 +812,8 @@ function leaveRoom() {
   }
 }
 $('#leaveBtn').onclick = leaveRoom;
+// El sonu penceresi açılır açılmaz gelen (sürükle-bırakın) tıklaması bir düğmeye basmasın
+$('#endOverlay').addEventListener('click', e => { if (Date.now() - (+$('#endOverlay').dataset.shownAt || 0) < 700) { e.stopPropagation(); e.preventDefault(); } }, true);
 $('#lobbyBack').onclick = leaveRoom;
 // Telefonun geri tuşu: odadayken ana sayfaya dönmek yerine çıkışı sor
 window.addEventListener('popstate', () => {
@@ -843,6 +846,18 @@ window.addEventListener('pagehide', () => { if (C.isHost && H) hostCloseRoom(); 
 
 /* ---------- Android uygulaması / PWA ---------- */
 const APK_URL = 'https://github.com/teamofavci-boop/michaelin-salonu/releases/latest/download/michaelin-salonu.apk';
+// Kurulu Android uygulaması eskiyse güncelleme öner (oyun kodu zaten her açılışta güncel gelir)
+const APK_LATEST = 2;
+if (isApk()) {
+  let v = 1; try { v = window.AndroidBridge.version ? +window.AndroidBridge.version() : 1; } catch (e) {}
+  if (v < APK_LATEST) {
+    const b = document.createElement('a');
+    b.className = 'update-banner'; b.href = APK_URL; b.target = '_blank';
+    b.innerHTML = '⬆️ Uygulamanın yeni sürümü var — <b>dokun, indir ve kur</b>';
+    document.body.appendChild(b);
+    b.addEventListener('click', () => setTimeout(() => b.remove(), 500));
+  }
+}
 if (isAndroid && !isApk()) {
   $('#apkBtn').classList.remove('hidden');
   $('#apkBtn').href = APK_URL;
