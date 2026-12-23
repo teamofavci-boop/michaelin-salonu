@@ -837,7 +837,7 @@ document.addEventListener('click', e => {
   else if (t.closest('[data-sit]')) send({ t: 'sit', idx: +t.closest('[data-sit]').dataset.sit });
   else if (t.closest('[data-sitbot]')) send({ t: 'sitBot', idx: +t.closest('[data-sitbot]').dataset.sitbot });
   else if (t.closest('[data-stand]')) send({ t: 'stand', idx: +t.closest('[data-stand]').dataset.stand });
-  else if (t.closest('[data-game]') && !t.closest('[data-game]').disabled) send({ t: 'setGame', game: t.closest('[data-game]').dataset.game });
+  else if (t.closest('#gamePicker .game-tile[data-game]') && !t.closest('.game-tile').disabled) send({ t: 'setGame', game: t.closest('.game-tile').dataset.game });
 });
 
 window.addEventListener('resize', () => { if (S) render(); });

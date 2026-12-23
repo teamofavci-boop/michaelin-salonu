@@ -617,3 +617,24 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .lobby-head::after { content: ""; width: 64px; flex-shrink: 1; }
 
 .update-banner { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 99; background: #7c3aed; color: #fff; text-decoration: none; text-align: center; padding: 12px; border-radius: 12px; font-size: .85rem; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+
+/* Okey masası: deste + gösterge ortada, Al solda, At sağda */
+.ok .ok-center { left: 50%; top: 50%; transform: translate(-50%, -50%); position: absolute; display: flex; gap: 14px; align-items: flex-start; justify-content: center; padding: 10px 14px; border-radius: 16px; }
+.ok .ok-center .finish-hint { display: none; position: absolute; inset: auto 0 -26px 0; margin: auto; width: max-content; background: rgba(124,58,237,.92); color: #fff; font-size: .7rem; font-weight: 800; padding: 4px 8px; border-radius: 8px; pointer-events: none; }
+.ok .ok-center.finish-target { outline: 3px dashed #a78bfa; outline-offset: 2px; background: rgba(167,139,250,.12); }
+.ok .ok-center.finish-target .finish-hint { display: block; }
+.ok .ok-center.drop-hover { background: rgba(167,139,250,.3); }
+.ok-discard { display: flex; flex-direction: column; align-items: center; }
+.ok-discard .tile { --tw: 30px; }
+.ok-discard.mine .tile, .ok-discard.left-pile .tile { --tw: 40px; }
+.ok-discard .dl { font-size: .68rem; font-weight: 800; margin-top: 3px; color: #e6f5ec; text-shadow: 0 1px 2px #000; }
+.ok-discard.mine, .ok-discard.left-pile { padding: 4px; border-radius: 10px; border: 2px dashed rgba(255,255,255,.25); }
+.ok-discard.mine.active { border-color: var(--gold); }
+.ok-discard.mine.drop-hover { background: rgba(244,197,66,.25); }
+body.ok-drag-draw .rack { outline: 3px dashed rgba(244,197,66,.7); outline-offset: 2px; }
+.rack-wrap { justify-content: center; }
+@media (max-width: 600px) {
+  .ok-discard.mine .tile, .ok-discard.left-pile .tile { --tw: 32px; }
+  .ok-discard .tile { --tw: 24px; }
+  .ok .ok-center { gap: 8px; padding: 6px 8px; }
+}

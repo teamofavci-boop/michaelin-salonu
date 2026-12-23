@@ -298,17 +298,14 @@ function skeleton() {
   if ($('#gameArea .ok')) return;
   $('#gameArea').innerHTML = `<div class="ok game-wrap">
     <div class="table ok-table"><div class="felt"></div><div id="seats"></div>
-      <div class="center ok-center">
+      <div id="okCenter" class="center ok-center">
         <div class="ok-slot"><div id="okDeck" class="ok-deck clickable-zone"></div><span class="mini-label" id="okDeckN"></span></div>
         <div class="ok-slot"><div id="okInd"></div><span class="mini-label">Gösterge</span></div>
-        <div class="ok-slot finish-zone" id="okFinishZone"><div class="fz-box">Bitir</div><span class="mini-label">Bitirmek için taşı buraya bırak</span></div>
+        <div class="finish-hint">🏁 Bitirmek için buraya bırak</div>
       </div>
       <div id="okDiscards"></div>
     </div>
-    <div class="rack-wrap">
-      <div id="okRack" class="rack"></div>
-      <div id="okMyDiscard" class="my-discard"><span>At</span></div>
-    </div>
+    <div class="rack-wrap"><div id="okRack" class="rack"></div></div>
   </div>`;
   $('#controls').innerHTML = `<button class="btn small" data-arr="run">Seri diz</button>
     <button class="btn small" data-arr="group">Grup diz</button>
@@ -321,15 +318,20 @@ function skeleton() {
     if (b && s && s.game && s.game.hand) { arrange(s.game.hand, s.game.okey, b.dataset.arr); render(s, SALON); }
   });
   $('#okDiscardBtn').onclick = () => doDiscard(sel, false);
-  $('#okFinishBtn').onclick = () => doDiscard(sel, true);
+  $('#okFinishBtn').onclick = () => {
+    if (sel) return doDiscard(sel, true);
+    const s = SALON.S, g = s && s.game;                // seçim yoksa bitiren taşı kendisi bulsun
+    const t = g && g.hand && g.hand.find(x => winType(g.hand.filter(y => y !== x), g.okey));
+    if (t) doDiscard(t, true); else U.toast('❌ Bu taşlarla henüz bitemezsin');
+  };
   $('#gameArea').addEventListener('click', e => {
+    if (suppressClick) return;
     const s = SALON.S; if (!s || !s.game || s.gameId !== 'okey') return;
     const g = s.game, myTurn = s.turn === s.me && s.phase === 'playing';
     if (e.target.closest('#okDeck') && myTurn && g.phase === 'draw') return SALON.act({ type: 'drawDeck' });
-    const dp = e.target.closest('.ok-discard.can-take');
-    if (dp && myTurn && g.phase === 'draw') return SALON.act({ type: 'drawLeft' });
-    if (e.target.closest('#okMyDiscard') && sel) return doDiscard(sel, false);
-    if (e.target.closest('#okFinishZone') && sel) return doDiscard(sel, true);
+    if (e.target.closest('.ok-discard.can-take') && myTurn && g.phase === 'draw') return SALON.act({ type: 'drawLeft' });
+    if (e.target.closest(`.ok-discard[data-dpid="${s.me}"]`) && sel) return doDiscard(sel, false);
+    if (e.target.closest('#okCenter') && sel && g.phase === 'discard') return doDiscard(sel, true);
   });
   setupDrag();
 }
@@ -337,7 +339,8 @@ function skeleton() {
 function doDiscard(tile, finish) {
   const s = SALON.S; if (!s || !tile) return;
   const g = s.game;
-  if (s.turn !== s.me || g.phase !== 'discard') { U.toast('Önce taş çekmelisin'); return; }
+  if (s.turn !== s.me || s.phase !== 'playing') { U.toast('Sıra sende değil'); return; }
+  if (g.phase !== 'discard') { U.toast('Önce taş çekmelisin'); return; }
   if (finish) {
     const rest = g.hand.filter(t => t !== tile);
     if (!winType(rest, g.okey)) { U.toast('❌ Bu taşlarla henüz bitemezsin'); return; }
@@ -346,43 +349,60 @@ function doDiscard(tile, finish) {
   sel = null;
 }
 
-/* Sürükle-bırak (dokunmatik + fare) */
-let drag = null;
+/* Sürükle-bırak (dokunmatik + fare):
+   istakada yer değiştir · sağdaki "At" yerine bırak = at · ortaya bırak = bit
+   ortadaki desteden ya da soldakinin attığı taştan sürükleyip istakaya bırak = çek */
+let drag = null, suppressClick = false, pendingSlot = null;
 function setupDrag() {
   const area = $('#gameArea');
   area.addEventListener('pointerdown', e => {
+    const s = SALON.S; if (!s || !s.game || s.gameId !== 'okey' || !s.game.hand) return;
     const tile = e.target.closest('#okRack .tile');
-    if (!tile) return;
+    const src = !tile && e.target.closest('#okDeck, .ok-discard.can-take');
+    if (!tile && !src) return;
     e.preventDefault();
-    drag = { tid: tile.dataset.tid, x0: e.clientX, y0: e.clientY, el: tile, moved: false, ghost: null };
-    tile.setPointerCapture && tile.setPointerCapture(e.pointerId);
+    drag = { kind: tile ? 'rack' : 'draw', tid: tile && tile.dataset.tid, src: src && (src.id === 'okDeck' ? 'drawDeck' : 'drawLeft'),
+      el: tile || src.querySelector('.tile') || src, x0: e.clientX, y0: e.clientY, moved: false, ghost: null };
   });
   area.addEventListener('pointermove', e => {
     if (!drag) return;
-    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
-    if (!drag.moved && Math.hypot(dx, dy) < 8) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) < 8) return;
+    const s = SALON.S, g = s.game, myTurn = s.turn === s.me && s.phase === 'playing';
     if (!drag.moved) {
+      if (drag.kind === 'draw' && !(myTurn && g.phase === 'draw')) { drag = null; return; }
       drag.moved = true;
-      drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.add('drag-ghost');
+      drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.add('drag-ghost'); drag.ghost.classList.remove('glow', 'selected');
       document.body.appendChild(drag.ghost);
-      drag.el.classList.add('dragging');
+      if (drag.kind === 'rack') drag.el.classList.add('dragging');
+      document.body.classList.add(drag.kind === 'rack' ? 'ok-drag-rack' : 'ok-drag-draw');
+      $('#okCenter').classList.toggle('finish-target', drag.kind === 'rack' && myTurn && g.phase === 'discard');
     }
     drag.ghost.style.left = e.clientX + 'px'; drag.ghost.style.top = e.clientY + 'px';
     $$('.drop-hover').forEach(x => x.classList.remove('drop-hover'));
-    const over = dropTarget(e.clientX, e.clientY); if (over) over.classList.add('drop-hover');
+    const over = dropTarget(e.clientX, e.clientY, drag.kind); if (over) over.classList.add('drop-hover');
   });
+  const cleanup = () => {
+    $$('.drop-hover').forEach(x => x.classList.remove('drop-hover'));
+    document.body.classList.remove('ok-drag-rack', 'ok-drag-draw');
+    const c = $('#okCenter'); if (c) c.classList.remove('finish-target');
+  };
   const end = e => {
     if (!drag) return;
     const d = drag; drag = null;
-    $$('.drop-hover').forEach(x => x.classList.remove('drop-hover'));
+    cleanup();
     if (d.ghost) d.ghost.remove();
-    d.el.classList.remove('dragging');
+    d.el.classList && d.el.classList.remove('dragging');
     const s = SALON.S; if (!s || !s.game) return;
-    if (!d.moved) { sel = sel === d.tid ? null : d.tid; render(s, SALON); return; }   // dokununca seç
-    const over = dropTarget(e.clientX, e.clientY);
+    if (!d.moved) { if (d.kind === 'rack') { sel = sel === d.tid ? null : d.tid; render(s, SALON); } return; }   // dokununca seç
+    suppressClick = true; setTimeout(() => suppressClick = false, 0);
+    const over = dropTarget(e.clientX, e.clientY, d.kind);
     if (!over) return;
-    if (over.id === 'okMyDiscard') return doDiscard(d.tid, false);
-    if (over.id === 'okFinishZone') return doDiscard(d.tid, true);
+    if (d.kind === 'draw') {
+      if (over.classList.contains('slot') && !rack[+over.dataset.slot]) pendingSlot = +over.dataset.slot;
+      return SALON.act({ type: d.src });
+    }
+    if (over.classList.contains('ok-discard')) return doDiscard(d.tid, false);
+    if (over.id === 'okCenter') return doDiscard(d.tid, true);
     if (over.classList.contains('slot')) {
       const to = +over.dataset.slot, from = rack.indexOf(d.tid);
       if (from < 0) return;
@@ -391,21 +411,31 @@ function setupDrag() {
     }
   };
   area.addEventListener('pointerup', end);
-  area.addEventListener('pointercancel', () => { if (drag && drag.ghost) drag.ghost.remove(); if (drag) drag.el.classList.remove('dragging'); drag = null; });
+  area.addEventListener('pointercancel', () => {
+    if (!drag) return;
+    if (drag.ghost) drag.ghost.remove();
+    drag.el.classList && drag.el.classList.remove('dragging');
+    cleanup(); drag = null;
+  });
 }
-function dropTarget(x, y) {
-  const els = document.elementsFromPoint(x, y);
-  for (const el of els) {
-    if (el.classList && el.classList.contains('drag-ghost')) continue;
-    const t = el.closest && el.closest('#okMyDiscard, #okFinishZone, #okRack .slot');
+function dropTarget(x, y, kind) {
+  const me = SALON.S && SALON.S.me;
+  for (const el of document.elementsFromPoint(x, y)) {
+    if (!el.closest || (el.classList && el.classList.contains('drag-ghost'))) continue;
+    if (kind === 'draw') {
+      const sl = el.closest('#okRack .slot'); if (sl) return sl;
+      const r = el.closest('#okRack'); if (r) return r;
+      continue;
+    }
+    const t = el.closest(`#okRack .slot, #okCenter, .ok-discard[data-dpid="${me}"]`);
     if (t) return t;
   }
   return null;
 }
 
-// Diğer oyuncuların attığı taşları kendi sağlarına yerleştir
+// Her oyuncunun attığı taş kendi sağında: soldakinin attığı (alacağın) solunda, seninki sağında
 function discardPos(side) {
-  return { bottom: { x: 78, y: 86 }, left: { x: 15, y: 74 }, top: { x: 30, y: 13 }, right: { x: 86, y: 28 } }[side] || { x: 50, y: 50 };
+  return { bottom: { x: 84, y: 80 }, left: { x: 16, y: 80 }, top: { x: 16, y: 20 }, right: { x: 84, y: 20 } }[side] || { x: 50, y: 50 };
 }
 
 function render(s, api) {
@@ -418,40 +448,44 @@ function render(s, api) {
       ${g.reveal && !me ? `<div class="reveal tiles-mini">${g.reveal[id].map(t => tileHTML(t, ok, '', 'mini')).join('')}</div>` : ''}`,
   });
   const myTurn = s.phase === 'playing' && s.turn === s.me && !s.prefs.autoplay;
+  const canDiscard = myTurn && g.phase === 'discard';
   $('#okDiscards').innerHTML = layout.map(({ id, side }) => {
     const p = discardPos(side), top = g.discards[id];
-    const canTake = myTurn && g.phase === 'draw' && id === g.left && top;
-    return `<div class="ok-discard${canTake ? ' can-take' : ''}" data-dpid="${id}" style="left:${p.x}%;top:${p.y}%">${top ? tileHTML(top, ok) : '<div class="tile empty"></div>'}${g.discardN[id] > 1 ? `<span class="dn">${g.discardN[id]}</span>` : ''}</div>`;
+    const mine = id === s.me, isLeft = id === g.left;
+    const canTake = myTurn && g.phase === 'draw' && isLeft && top;
+    const label = mine ? '⬇ At' : isLeft ? '⬆ Al' : '';
+    return `<div class="ok-discard${mine ? ' mine' : ''}${isLeft ? ' left-pile' : ''}${canTake ? ' can-take' : ''}${mine && canDiscard ? ' active' : ''}" data-dpid="${id}" style="left:${p.x}%;top:${p.y}%">
+      ${top ? tileHTML(top, ok) : '<div class="tile empty"></div>'}${g.discardN[id] > 1 ? `<span class="dn">${g.discardN[id]}</span>` : ''}${label ? `<span class="dl">${label}</span>` : ''}</div>`;
   }).join('');
   $('#okDeck').innerHTML = g.deck ? tileHTML(null, ok, '', myTurn && g.phase === 'draw' ? 'glow' : '') : '<div class="empty-slot">Bitti</div>';
   $('#okDeckN').textContent = g.deck + ' taş';
   $('#okInd').innerHTML = tileHTML(g.indicator, null) + `<div class="okey-is">Okey: <b class="c-${ok.c}">${COLOR_NAME[ok.c]} ${ok.n}</b></div>`;
 
   const rackEl = $('#okRack');
-  if (!g.hand) { rackEl.innerHTML = '<div class="hand-empty">👀 İzleyicisin</div>'; $('#okMyDiscard').classList.add('hidden'); return; }
-  $('#okMyDiscard').classList.remove('hidden');
+  if (!g.hand) { rackEl.innerHTML = '<div class="hand-empty">👀 İzleyicisin</div>'; return; }
   const key = s.round + ':' + s.gameId;
   if (rackHandKey !== key) { rackHandKey = key; rack = new Array(SLOTS).fill(null); arrange(g.hand, ok, 'run'); }
+  if (pendingSlot !== null) {                                  // sürükleyip bırakılan yere yerleştir
+    const nw = g.hand.find(t => !rack.includes(t));
+    if (nw && !rack[pendingSlot]) rack[pendingSlot] = nw;
+    if (nw || g.phase !== 'draw') pendingSlot = null;
+  }
   syncRack(g.hand);
   if (sel && !g.hand.includes(sel)) sel = null;
   rackEl.innerHTML = rack.map((t, i) => `<div class="slot" data-slot="${i}">${t ? tileHTML(t, ok, '', [t === sel ? 'selected' : '', t === g.drawn ? 'new-tile' : ''].join(' ')) : ''}</div>`).join('');
-  const canDiscard = myTurn && g.phase === 'discard';
   $('#okDiscardBtn').disabled = !(canDiscard && sel);
-  const canFinish = canDiscard && sel && !!winType(g.hand.filter(t => t !== sel), ok);
-  $('#okFinishBtn').disabled = !canFinish;
+  const canFinish = canDiscard && (sel ? !!winType(g.hand.filter(t => t !== sel), ok) : g.hand.some(t => winType(g.hand.filter(x => x !== t), ok)));
+  $('#okFinishBtn').disabled = !canDiscard;
   $('#okFinishBtn').classList.toggle('pulse', !!canFinish);
-  $('#okFinishZone').classList.toggle('active', canDiscard);
-  $('#okMyDiscard').innerHTML = (g.discards[s.me] ? tileHTML(g.discards[s.me], ok) : '') + '<span>At</span>';
-  $('#okMyDiscard').classList.toggle('active', canDiscard);
 }
 
 function status(s, api) {
   const g = s.game;
   if (!g.hand) return '👀 İzliyorsun';
   if (s.turn !== s.me) return 'Sıra: <b>' + esc(api.name(s.turn)) + '</b>';
-  if (g.phase === 'draw') return '<b>Sıra sende!</b> Ortadan ya da soldakinin attığı taştan çek';
+  if (g.phase === 'draw') return '<b>Sıra sende!</b> Ortadan ya da soldaki taştan çek (sürükleyip istakaya bırak)';
   const can = g.hand.some(t => winType(g.hand.filter(x => x !== t), g.okey));
-  return can ? '<b>Bitebilirsin!</b> Taşı seç → "Bitir"' : '<b>Bir taş at</b> (sürükle ya da seç → At)';
+  return can ? '<b>Bitebilirsin!</b> Taşı ortaya sürükle ya da "Bitir"e bas' : '<b>Bir taş at</b> (sağdaki "At" yerine sürükle)';
 }
 
 async function animate(events, s, prev, api) {
@@ -465,11 +499,11 @@ async function animate(events, s, prev, api) {
       const mine = e.pid === s.me ? $(`#okRack .tile[data-tid="${e.tile}"]`) : null;
       const from = U.rect(mine) || U.rect(api.seatEl(e.pid));
       if (mine) mine.style.visibility = 'hidden';
-      const to = e.pid === s.me ? U.rect($('#okMyDiscard')) : U.rect($(`.ok-discard[data-dpid="${e.pid}"]`));
+      const to = U.rect($(`.ok-discard[data-dpid="${e.pid}"]`));
       await U.fly(from, to, tileHTML(e.tile, g.okey), { duration: 380 });
     } else if (e.type === 'finish') {
       const from = e.pid === s.me ? U.rect($('#okRack')) : U.rect(api.seatEl(e.pid));
-      await U.fly(from, U.rect($('#okFinishZone')), tileHTML(e.tile, g.okey), { duration: 450 });
+      await U.fly(from, U.rect($('#okCenter')), tileHTML(e.tile, g.okey), { duration: 450 });
     } else if (e.type === 'oend' && e.winner) {
       U.bigText(e.okeyThrow ? 'OKEY ATTI! 🀄' : e.wt === 'pairs' ? 'ÇİFTTEN BİTTİ!' : 'BİTTİ! 🀄', 'okey');
       await U.sleep(900);
