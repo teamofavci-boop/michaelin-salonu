@@ -664,3 +664,10 @@ body.ok-drag-draw .rack { outline: 3px dashed rgba(244,197,66,.7); outline-offse
 .pisti-slam .slam-text .pts { color: #fff; }
 .slam-who { font-weight: 800; color: #fff; font-size: 1.1rem; opacity: 0; animation: slamtext .4s 1.2s ease forwards; }
 @media (max-width: 600px) { .ps-slam-cards { transform: scale(.8); } }
+
+/* Sıra göstergesi: masa sarı yanar */
+.felt::after { content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .35s; }
+.felt.turn-me { border-color: #c9962a; box-shadow: inset 0 0 40px rgba(0,0,0,.35), 0 0 34px rgba(255,200,60,.65), 0 0 0 3px #f4c542; }
+.felt.turn-me::after { opacity: 1; background: radial-gradient(ellipse at center, rgba(255,214,80,.55), rgba(244,180,40,.35) 55%, rgba(244,180,40,.15)); animation: feltglow 1.4s ease-in-out infinite; }
+.felt.turn-other::after { opacity: 1; background: radial-gradient(circle at var(--tx, 50%) var(--ty, 0%), rgba(255,214,80,.55), rgba(255,214,80,.18) 28%, transparent 48%); animation: feltglow 1.4s ease-in-out infinite; }
+@keyframes feltglow { 50% { filter: brightness(1.35); opacity: .75; } }

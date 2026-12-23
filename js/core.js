@@ -517,13 +517,29 @@ function render() {
 
   // oyun alanı
   if (curGame !== s.gameId) { $('#gameArea').innerHTML = ''; $('#controls').innerHTML = ''; curGame = s.gameId; $('#gameArea').dataset.game = s.gameId; }
-  if (s.game) g.client.render(s, api);
+  if (s.game) { g.client.render(s, api); highlightTurn(s); }
   else { $('#gameArea').innerHTML = `<div class="idle-table"><div class="felt"></div><div class="idle-text">${g.meta.icon}<br>${esc(g.meta.title)}</div></div>`; $('#controls').innerHTML = ''; }
 
   renderBottom(s, g);
   renderScore(s, g);
   renderLobby(s, isHost);
   renderEnd(s, g, isHost);
+}
+
+// Sıra kimdeyse masa sarı yansın: sıra sendeyse bütün masa, değilse o oyuncunun tarafı
+function highlightTurn(s) {
+  const felt = $('#gameArea .table .felt'); if (!felt) return;
+  const playing = s.phase === 'playing' && s.turn;
+  felt.classList.toggle('turn-me', !!playing && s.turn === s.me);
+  felt.classList.toggle('turn-other', !!playing && s.turn !== s.me);
+  if (playing && s.turn !== s.me) {
+    const seat = api.seatEl(s.turn), fr = felt.getBoundingClientRect();
+    if (seat && fr.width) {
+      const r = seat.getBoundingClientRect();
+      felt.style.setProperty('--tx', Math.round((r.left + r.width / 2 - fr.left) / fr.width * 100) + '%');
+      felt.style.setProperty('--ty', Math.round((r.top + r.height / 2 - fr.top) / fr.height * 100) + '%');
+    }
+  }
 }
 
 function renderBottom(s, g) {
