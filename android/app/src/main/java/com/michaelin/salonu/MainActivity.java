@@ -1,0 +1,108 @@
+package com.michaelin.salonu;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Window;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+/** Oyunu GitHub Pages'ten yükleyen ince kabuk: oyun güncellemeleri APK'yi yenilemeden gelir. */
+public class MainActivity extends Activity {
+    static final String HOME = "https://teamofavci-boop.github.io/michaelin-salonu/";
+    private WebView web;
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#0f2a1f"));
+        setContentView(web);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        s.setUserAgentString(s.getUserAgentString() + " MichaelinSalonuApp");
+
+        web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                Uri u = req.getUrl();
+                String url = u.toString();
+                if (url.startsWith(HOME)) return false;          // oyun sayfası içeride
+                openExternal(u);                                   // WhatsApp, SMS, e-posta, diğer siteler dışarıda
+                return true;
+            }
+        });
+
+        if (savedInstanceState != null) web.restoreState(savedInstanceState);
+        else web.loadUrl(startUrl(getIntent()));
+    }
+
+    private String startUrl(Intent i) {
+        Uri d = i != null ? i.getData() : null;
+        if (d != null && d.toString().startsWith(HOME)) return d.toString();
+        return HOME;
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        Uri d = intent.getData();
+        if (d != null && d.toString().startsWith(HOME)) web.loadUrl(d.toString());
+    }
+
+    private void openExternal(Uri u) {
+        try {
+            Intent i;
+            if ("intent".equals(u.getScheme())) i = Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME);
+            else i = new Intent(Intent.ACTION_VIEW, u);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (ActivityNotFoundException | java.net.URISyntaxException e) {
+            // uygun uygulama yok
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    /** Sayfadan çağrılır: telefonun paylaş menüsünü açar (WhatsApp, SMS ...). */
+    class Bridge {
+        @JavascriptInterface
+        public void share(final String text) {
+            runOnUiThread(() -> {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, text);
+                Intent chooser = Intent.createChooser(send, "Davet gönder");
+                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(chooser);
+            });
+        }
+    }
+}

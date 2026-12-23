@@ -1,0 +1,491 @@
+/* ===================== OKEY =====================
+   106 taş: 4 renk × 1-13 × 2 + 2 sahte okey. Gösterge taşının bir üstü (aynı renk) OKEY'dir (joker).
+   Başlayan 15, diğerleri 14 taş alır. Sıra: ortadan ya da soldaki oyuncunun attığı taştan çek, bir taş at.
+   14 taşı perlere (aynı renk ardışık seri ya da farklı renk aynı sayı grubu) dizip son taşı atarak bitir; ya da 7 çift.
+   Herkes 20 puanla başlar. Biri bitince diğerleri −2 (okey atarak ya da çiftle −4, ikisi birden −8).
+   Eşli oyunda karşılıklı oturanlar takımdır; bitirenin takım arkadaşı puan kaybetmez.
+*/
+(() => {
+'use strict';
+const { $, $$, esc, shuffle } = U;
+const COLORS = ['r', 'y', 'b', 'k'];                    // kırmızı, sarı, mavi, siyah
+const COLOR_NAME = { r: 'Kırmızı', y: 'Sarı', b: 'Mavi', k: 'Siyah' };
+
+const tColor = t => t[0];
+const tNum = t => t[0] === 'F' ? 0 : parseInt(t.slice(1), 10);
+const isFake = t => t[0] === 'F';
+
+function buildTiles() {
+  const t = [];
+  for (const c of COLORS) for (let n = 1; n <= 13; n++) { t.push(c + n + '_a'); t.push(c + n + '_b'); }
+  t.push('F_a', 'F_b');
+  return t;
+}
+const okeyOf = ind => ({ c: tColor(ind), n: tNum(ind) % 13 + 1 });
+const isOkeyTile = (t, ok) => !isFake(t) && tColor(t) === ok.c && tNum(t) === ok.n;
+// Sahte okey, okey taşının yerine geçer (normal taş gibi)
+const eff = (t, ok) => isFake(t) ? { c: ok.c, n: ok.n } : { c: tColor(t), n: tNum(t) };
+
+/* ---------- ÇÖZÜCÜ: per dışında kalan en az taş sayısı ---------- */
+function uncovered(tiles, ok) {
+  let J = 0; const real = [];
+  for (const t of tiles) { if (isOkeyTile(t, ok)) J++; else { const e = eff(t, ok); real.push(e.c + e.n); } }
+  real.sort((a, b) => (+a.slice(1)) - (+b.slice(1)) || a.localeCompare(b));
+  const memo = new Map();
+  const solve = (rest, j, meld) => {
+    if (!rest.length) return (j && !meld) ? j : 0;
+    const key = rest.join(',') + '|' + j + (meld ? '+' : '');
+    if (memo.has(key)) return memo.get(key);
+    const c = rest[0], col = c[0], n = +c.slice(1), others = rest.slice(1);
+    let best = 1 + solve(others, j, meld);
+    if (best === 0) { memo.set(key, 0); return 0; }
+    // grup
+    const same = []; const seen = new Set([col]);
+    others.forEach(x => { if (+x.slice(1) === n && !seen.has(x[0])) { seen.add(x[0]); same.push(x); } });
+    const subs = [[]];
+    same.forEach(x => subs.slice().forEach(s => subs.push([...s, x])));
+    for (const sub of subs) for (const size of [3, 4]) {
+      const need = size - 1 - sub.length;
+      if (need < 0 || need > j) continue;
+      const nr = others.slice(); sub.forEach(x => nr.splice(nr.indexOf(x), 1));
+      best = Math.min(best, solve(nr, j - need, true));
+    }
+    // seri (c serideki ilk gerçek taş; öncesinde okey olabilir). 13'ten sonra 1 gelebilir (12-13-1).
+    for (let lead = 0; lead <= j; lead++) {
+      const st = n - lead; if (st < 1) continue;
+      for (let len = Math.max(3, lead + 1); st + len - 1 <= 14; len++) {
+        let jj = j - lead, nr = others.slice(), okk = jj >= 0;
+        for (let k = lead + 1; k < len && okk; k++) {
+          const want = st + k === 14 ? 1 : st + k;
+          const idx = nr.indexOf(col + want);
+          if (idx >= 0) nr.splice(idx, 1); else if (jj > 0) jj--; else okk = false;
+        }
+        if (okk) best = Math.min(best, solve(nr, jj, true));
+      }
+    }
+    if (n === 1) {                      // 1'i serinin sonunda (… 12, 13, 1) kullan
+      for (let len = 3; len <= 13; len++) {
+        let jj = j, nr = others.slice(), okk = true;
+        for (let v = 14 - len + 1; v <= 13 && okk; v++) {
+          const idx = nr.indexOf(col + v);
+          if (idx >= 0) nr.splice(idx, 1); else if (jj > 0) jj--; else okk = false;
+        }
+        if (okk) best = Math.min(best, solve(nr, jj, true));
+      }
+    }
+    memo.set(key, best);
+    return best;
+  };
+  return solve(real, J, false);
+}
+
+function isPairsWin(tiles, ok) {
+  if (tiles.length !== 14) return false;
+  let J = 0; const cnt = {};
+  for (const t of tiles) { if (isOkeyTile(t, ok)) J++; else { const e = eff(t, ok); const k = e.c + e.n; cnt[k] = (cnt[k] || 0) + 1; } }
+  let pairs = 0, singles = 0;
+  for (const k in cnt) { pairs += Math.floor(cnt[k] / 2); singles += cnt[k] % 2; }
+  const use = Math.min(J, singles);
+  return pairs + use + Math.floor((J - use) / 2) >= 7 && singles - use === 0;
+}
+
+// Bitiş türü: null | 'normal' | 'pairs'
+function winType(tiles, ok) {
+  if (tiles.length !== 14) return null;
+  if (uncovered(tiles, ok) === 0) return 'normal';
+  if (isPairsWin(tiles, ok)) return 'pairs';
+  return null;
+}
+
+/* ---------- HOST ---------- */
+function start(ctx, order) {
+  const tiles = shuffle(buildTiles());
+  const ii = tiles.findIndex(t => !isFake(t));
+  const indicator = tiles.splice(ii, 1)[0];
+  const hands = {};
+  order.forEach((id, i) => hands[id] = tiles.splice(0, i === 0 ? 15 : 14));
+  const G = {
+    order, deck: tiles, hands, indicator, okey: okeyOf(indicator), discards: {}, turn: order[0], phase: 'discard',
+    step: 0, over: false, team: ctx.teams ? ctx.teams(order) : null, drawn: {},
+  };
+  order.forEach(id => G.discards[id] = []);
+  ctx.ev({ type: 'deal' });
+  return G;
+}
+const prevOf = (G, pid) => G.order[(G.order.indexOf(pid) - 1 + G.order.length) % G.order.length];
+const nextOf = (G, pid) => G.order[(G.order.indexOf(pid) + 1) % G.order.length];
+
+function action(ctx, G, pid, a) {
+  if (G.over || G.turn !== pid) return false;
+  const hand = G.hands[pid];
+  if (G.phase === 'draw') {
+    let tile, src = a.type;
+    if (a.type === 'drawDeck') {
+      if (!G.deck.length) { endRound(ctx, G, null, null, false); return true; }
+      tile = G.deck.shift();
+    } else if (a.type === 'drawLeft') {
+      const pile = G.discards[prevOf(G, pid)];
+      if (!pile.length) return false;
+      tile = pile.pop();
+    } else return false;
+    hand.push(tile); G.drawn[pid] = tile;
+    G.phase = 'discard'; G.step++;
+    ctx.ev({ type: 'draw', pid, src, from: src === 'drawLeft' ? prevOf(G, pid) : null, tile: src === 'drawLeft' ? tile : null, secret: tile });
+    return true;
+  }
+  if (G.phase === 'discard' && a.type === 'discard') {
+    const i = hand.indexOf(a.tile);
+    if (i < 0) return false;
+    const rest = hand.filter((_, k) => k !== i);
+    let wt = null;
+    if (a.finish) { wt = winType(rest, G.okey); if (!wt) return false; }
+    hand.splice(i, 1);
+    G.step++;
+    delete G.drawn[pid];
+    if (a.finish) {
+      ctx.ev({ type: 'finish', pid, tile: a.tile });
+      endRound(ctx, G, pid, wt, isOkeyTile(a.tile, G.okey));
+      return true;
+    }
+    G.discards[pid].push(a.tile);
+    ctx.ev({ type: 'discard', pid, tile: a.tile });
+    G.turn = nextOf(G, pid); G.phase = 'draw';
+    return true;
+  }
+  return false;
+}
+
+function endRound(ctx, G, winner, wt, okeyThrow) {
+  G.over = true; G.turn = null; G.winner = winner;
+  let pen = 2; if (wt === 'pairs') pen *= 2; if (okeyThrow) pen *= 2;
+  const deltas = {};
+  G.order.forEach(id => {
+    const mate = G.team && winner && G.team[id] === G.team[winner];
+    deltas[id] = { points: (!winner || id === winner || mate) ? 0 : -pen, wins: (id === winner || mate) ? 1 : 0 };
+  });
+  ctx.ev({ type: 'oend', winner, wt, okeyThrow, hands: G.hands });
+  const how = !winner ? '' : (wt === 'pairs' ? 'çiftten' : 'perlerle') + (okeyThrow ? ', okey atarak' : '');
+  const rows = G.order.map(id => ({
+    pid: id, cls: deltas[id].wins ? 'win' : '',
+    label: `${id === winner ? '🏆 ' : ''}${esc(ctx.name(id))}${G.team ? ` <small class="team t${G.team[id]}">${G.team[id] ? 'B' : 'A'} takımı</small>` : ''}`,
+    value: deltas[id].points ? String(deltas[id].points) : '0',
+  }));
+  const winners = G.order.filter(id => deltas[id].wins);
+  const titleFor = {}; winners.forEach(w => titleFor[w] = w === winner ? `🏆 Bitirdin! (${how})` : '🏆 Takım arkadaşın bitirdi!');
+  ctx.end({
+    deltas, rows, winners, titleFor,
+    title: winner ? `🏆 ${esc(ctx.name(winner))} bitirdi (${how})` : 'Ortada taş kalmadı – el berabere',
+    hero: `<div class="end-emoji">🀄</div>`,
+  });
+}
+
+// Bot: soldan alınan taş eli iyileştiriyorsa al; en işe yaramaz taşı at; bitebiliyorsa bit
+function evalDiscard(hand, ok) {
+  let best = null;
+  for (const t of new Set(hand)) {
+    const rest = hand.slice(); rest.splice(rest.indexOf(t), 1);
+    const wt = winType(rest, ok);
+    const isOk = isOkeyTile(t, ok);
+    const unc = wt ? 0 : uncovered(rest, ok);
+    let score = unc * 100 + (isOk ? (wt ? -60 : 5000) : 0) + (wt === 'pairs' ? -20 : 0) - isolation(t, rest, ok) * 0;
+    score -= isolation(t, rest, ok) === 0 ? 3 : 0;          // yalnız taşı atmayı tercih et
+    if (!best || score < best.score) best = { tile: t, unc, wt, score };
+  }
+  return best;
+}
+function isolation(t, hand, ok) {
+  if (isOkeyTile(t, ok)) return 99;
+  const e = eff(t, ok); let s = 0;
+  for (const x of hand) {
+    if (x === t || isOkeyTile(x, ok)) continue;
+    const f = eff(x, ok);
+    if (f.c === e.c && Math.abs(f.n - e.n) <= 2 && f.n !== e.n) s++;
+    if (f.n === e.n && f.c !== e.c) s++;
+  }
+  return s;
+}
+
+function bot(ctx, G, pid) {
+  const hand = G.hands[pid];
+  if (G.phase === 'draw') {
+    const left = G.discards[prevOf(G, pid)];
+    let choice = { type: 'drawDeck' };
+    if (left.length) {
+      const top = left[left.length - 1];
+      const cur = evalDiscard(hand.concat(['__x']).filter(x => x !== '__x').length ? hand : hand, G.okey);
+      const curUnc = uncovered(hand, G.okey);
+      const withTop = evalDiscard([...hand, top], G.okey);
+      if (isOkeyTile(top, G.okey) || withTop.wt || withTop.unc < curUnc) choice = { type: 'drawLeft' };
+      void cur;
+    }
+    action(ctx, G, pid, choice);
+    if (G.over) return;
+  }
+  if (G.phase === 'discard' && G.turn === pid) {
+    const b = evalDiscard(G.hands[pid], G.okey);
+    action(ctx, G, pid, { type: 'discard', tile: b.tile, finish: !!b.wt });
+  }
+}
+
+function view(ctx, G, pid) {
+  return {
+    hand: G.hands[pid] ? G.hands[pid].slice() : null,
+    hands: Object.fromEntries(G.order.map(id => [id, G.hands[id].length])),
+    discards: Object.fromEntries(G.order.map(id => [id, G.discards[id].slice(-1)[0] || null])),
+    discardN: Object.fromEntries(G.order.map(id => [id, G.discards[id].length])),
+    indicator: G.indicator, okey: G.okey, deck: G.deck.length, phase: G.phase,
+    left: G.hands[pid] ? prevOf(G, pid) : null, team: G.team, drawn: G.drawn[pid] || null,
+    reveal: G.over ? G.hands : null, winner: G.winner || null,
+  };
+}
+function filterEvent(e, pid) {
+  if (e.type === 'draw' && e.pid !== pid) { const o = { ...e }; delete o.secret; return o; }
+  return e;
+}
+
+/* ---------- İSTEMCİ ---------- */
+function tileHTML(t, ok, extra = '', cls = '') {
+  if (!t) return `<div class="tile back ${cls}" ${extra}></div>`;
+  if (isFake(t)) return `<div class="tile fake ${cls}" data-tid="${t}" ${extra}><span class="tn">★</span><span class="td">sahte</span></div>`;
+  const okc = ok && isOkeyTile(t, ok);
+  return `<div class="tile c-${tColor(t)}${okc ? ' okey' : ''} ${cls}" data-tid="${t}" ${extra}><span class="tn">${tNum(t)}</span><span class="td">●</span>${okc ? '<span class="okb">OK</span>' : ''}</div>`;
+}
+
+let rack = new Array(30).fill(null), rackHandKey = '', sel = null;
+const SLOTS = 30;
+const ROW = () => (window.matchMedia && matchMedia('(max-width: 600px)').matches) ? 10 : 15;
+
+function syncRack(hand) {
+  const set = new Set(hand);
+  for (let i = 0; i < SLOTS; i++) if (rack[i] && !set.has(rack[i])) rack[i] = null;
+  const placed = new Set(rack.filter(Boolean));
+  for (const t of hand) if (!placed.has(t)) {
+    let i = rack.findIndex((x, k) => !x && k >= ROW());          // yeni taş alt sıraya
+    if (i < 0) i = rack.findIndex(x => !x);
+    rack[i] = t;
+  }
+}
+
+function arrange(hand, ok, mode) {
+  const okeys = hand.filter(t => isOkeyTile(t, ok));
+  const rest = hand.filter(t => !isOkeyTile(t, ok));
+  let sorted;
+  if (mode === 'pairs') {
+    const key = t => { const e = eff(t, ok); return e.c + e.n; };
+    const cnt = {}; rest.forEach(t => cnt[key(t)] = (cnt[key(t)] || 0) + 1);
+    sorted = rest.slice().sort((a, b) => (cnt[key(b)] >= 2) - (cnt[key(a)] >= 2) || eff(a, ok).n - eff(b, ok).n || key(a).localeCompare(key(b)));
+  } else if (mode === 'group') {
+    sorted = rest.slice().sort((a, b) => eff(a, ok).n - eff(b, ok).n || COLORS.indexOf(eff(a, ok).c) - COLORS.indexOf(eff(b, ok).c));
+  } else {
+    sorted = rest.slice().sort((a, b) => COLORS.indexOf(eff(a, ok).c) - COLORS.indexOf(eff(b, ok).c) || eff(a, ok).n - eff(b, ok).n);
+  }
+  const all = [...sorted, ...okeys];
+  rack = new Array(SLOTS).fill(null);
+  // gruplar arasında boşluk bırak (renk ya da sayı değişince)
+  let pos = 0, prev = null; const R = ROW();
+  for (const t of all) {
+    const e = isOkeyTile(t, ok) ? { c: '*', n: 99 } : eff(t, ok);
+    if (prev && pos % R !== 0) {
+      const brk = mode === 'group' ? e.n !== prev.n : mode === 'pairs' ? (e.c + e.n) !== (prev.c + prev.n) && pos % 2 === 0 : (e.c !== prev.c || e.n !== prev.n + 1);
+      if (brk && pos % R < R - 1 && all.length + (pos - all.indexOf(t)) < SLOTS - 1) pos++;
+    }
+    if (pos >= SLOTS) pos = rack.findIndex(x => !x);
+    rack[pos++] = t; prev = e;
+  }
+}
+
+function skeleton() {
+  if ($('#gameArea .ok')) return;
+  $('#gameArea').innerHTML = `<div class="ok game-wrap">
+    <div class="table ok-table"><div class="felt"></div><div id="seats"></div>
+      <div class="center ok-center">
+        <div class="ok-slot"><div id="okDeck" class="ok-deck clickable-zone"></div><span class="mini-label" id="okDeckN"></span></div>
+        <div class="ok-slot"><div id="okInd"></div><span class="mini-label">Gösterge</span></div>
+        <div class="ok-slot finish-zone" id="okFinishZone"><div class="fz-box">Bitir</div><span class="mini-label">Bitirmek için taşı buraya bırak</span></div>
+      </div>
+      <div id="okDiscards"></div>
+    </div>
+    <div class="rack-wrap">
+      <div id="okRack" class="rack"></div>
+      <div id="okMyDiscard" class="my-discard"><span>At</span></div>
+    </div>
+  </div>`;
+  $('#controls').innerHTML = `<button class="btn small" data-arr="run">Seri diz</button>
+    <button class="btn small" data-arr="group">Grup diz</button>
+    <button class="btn small" data-arr="pairs">Çift diz</button>
+    <button id="okDiscardBtn" class="btn small">⬆ At</button>
+    <button id="okFinishBtn" class="btn small primary">🏁 Bitir</button>`;
+  $('#controls').addEventListener('click', e => {
+    const b = e.target.closest('[data-arr]');
+    const s = SALON.S;
+    if (b && s && s.game && s.game.hand) { arrange(s.game.hand, s.game.okey, b.dataset.arr); render(s, SALON); }
+  });
+  $('#okDiscardBtn').onclick = () => doDiscard(sel, false);
+  $('#okFinishBtn').onclick = () => doDiscard(sel, true);
+  $('#gameArea').addEventListener('click', e => {
+    const s = SALON.S; if (!s || !s.game || s.gameId !== 'okey') return;
+    const g = s.game, myTurn = s.turn === s.me && s.phase === 'playing';
+    if (e.target.closest('#okDeck') && myTurn && g.phase === 'draw') return SALON.act({ type: 'drawDeck' });
+    const dp = e.target.closest('.ok-discard.can-take');
+    if (dp && myTurn && g.phase === 'draw') return SALON.act({ type: 'drawLeft' });
+    if (e.target.closest('#okMyDiscard') && sel) return doDiscard(sel, false);
+    if (e.target.closest('#okFinishZone') && sel) return doDiscard(sel, true);
+  });
+  setupDrag();
+}
+
+function doDiscard(tile, finish) {
+  const s = SALON.S; if (!s || !tile) return;
+  const g = s.game;
+  if (s.turn !== s.me || g.phase !== 'discard') { U.toast('Önce taş çekmelisin'); return; }
+  if (finish) {
+    const rest = g.hand.filter(t => t !== tile);
+    if (!winType(rest, g.okey)) { U.toast('❌ Bu taşlarla henüz bitemezsin'); return; }
+  }
+  SALON.act({ type: 'discard', tile, finish });
+  sel = null;
+}
+
+/* Sürükle-bırak (dokunmatik + fare) */
+let drag = null;
+function setupDrag() {
+  const area = $('#gameArea');
+  area.addEventListener('pointerdown', e => {
+    const tile = e.target.closest('#okRack .tile');
+    if (!tile) return;
+    e.preventDefault();
+    drag = { tid: tile.dataset.tid, x0: e.clientX, y0: e.clientY, el: tile, moved: false, ghost: null };
+    tile.setPointerCapture && tile.setPointerCapture(e.pointerId);
+  });
+  area.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.moved && Math.hypot(dx, dy) < 8) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      drag.ghost = drag.el.cloneNode(true); drag.ghost.classList.add('drag-ghost');
+      document.body.appendChild(drag.ghost);
+      drag.el.classList.add('dragging');
+    }
+    drag.ghost.style.left = e.clientX + 'px'; drag.ghost.style.top = e.clientY + 'px';
+    $$('.drop-hover').forEach(x => x.classList.remove('drop-hover'));
+    const over = dropTarget(e.clientX, e.clientY); if (over) over.classList.add('drop-hover');
+  });
+  const end = e => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    $$('.drop-hover').forEach(x => x.classList.remove('drop-hover'));
+    if (d.ghost) d.ghost.remove();
+    d.el.classList.remove('dragging');
+    const s = SALON.S; if (!s || !s.game) return;
+    if (!d.moved) { sel = sel === d.tid ? null : d.tid; render(s, SALON); return; }   // dokununca seç
+    const over = dropTarget(e.clientX, e.clientY);
+    if (!over) return;
+    if (over.id === 'okMyDiscard') return doDiscard(d.tid, false);
+    if (over.id === 'okFinishZone') return doDiscard(d.tid, true);
+    if (over.classList.contains('slot')) {
+      const to = +over.dataset.slot, from = rack.indexOf(d.tid);
+      if (from < 0) return;
+      [rack[from], rack[to]] = [rack[to], rack[from]];
+      render(s, SALON);
+    }
+  };
+  area.addEventListener('pointerup', end);
+  area.addEventListener('pointercancel', () => { if (drag && drag.ghost) drag.ghost.remove(); if (drag) drag.el.classList.remove('dragging'); drag = null; });
+}
+function dropTarget(x, y) {
+  const els = document.elementsFromPoint(x, y);
+  for (const el of els) {
+    if (el.classList && el.classList.contains('drag-ghost')) continue;
+    const t = el.closest && el.closest('#okMyDiscard, #okFinishZone, #okRack .slot');
+    if (t) return t;
+  }
+  return null;
+}
+
+// Diğer oyuncuların attığı taşları kendi sağlarına yerleştir
+function discardPos(side) {
+  return { bottom: { x: 78, y: 86 }, left: { x: 15, y: 74 }, top: { x: 30, y: 13 }, right: { x: 86, y: 28 } }[side] || { x: 50, y: 50 };
+}
+
+function render(s, api) {
+  skeleton();
+  const g = s.game, ok = g.okey;
+  const layout = U.seatLayout(s.order, s.me);
+  $('#seats').innerHTML = U.seatsHTML(s, api, s.order, {
+    cls: id => g.team ? 'team-' + g.team[id] : '',
+    info: (id, me) => `<span class="seat-count">${g.hands[id]} taş</span>${g.team ? `<span class="team-tag t${g.team[id]}">${g.team[id] ? 'B' : 'A'}</span>` : ''}
+      ${g.reveal && !me ? `<div class="reveal tiles-mini">${g.reveal[id].map(t => tileHTML(t, ok, '', 'mini')).join('')}</div>` : ''}`,
+  });
+  const myTurn = s.phase === 'playing' && s.turn === s.me && !s.prefs.autoplay;
+  $('#okDiscards').innerHTML = layout.map(({ id, side }) => {
+    const p = discardPos(side), top = g.discards[id];
+    const canTake = myTurn && g.phase === 'draw' && id === g.left && top;
+    return `<div class="ok-discard${canTake ? ' can-take' : ''}" data-dpid="${id}" style="left:${p.x}%;top:${p.y}%">${top ? tileHTML(top, ok) : '<div class="tile empty"></div>'}${g.discardN[id] > 1 ? `<span class="dn">${g.discardN[id]}</span>` : ''}</div>`;
+  }).join('');
+  $('#okDeck').innerHTML = g.deck ? tileHTML(null, ok, '', myTurn && g.phase === 'draw' ? 'glow' : '') : '<div class="empty-slot">Bitti</div>';
+  $('#okDeckN').textContent = g.deck + ' taş';
+  $('#okInd').innerHTML = tileHTML(g.indicator, null) + `<div class="okey-is">Okey: <b class="c-${ok.c}">${COLOR_NAME[ok.c]} ${ok.n}</b></div>`;
+
+  const rackEl = $('#okRack');
+  if (!g.hand) { rackEl.innerHTML = '<div class="hand-empty">👀 İzleyicisin</div>'; $('#okMyDiscard').classList.add('hidden'); return; }
+  $('#okMyDiscard').classList.remove('hidden');
+  const key = s.round + ':' + s.gameId;
+  if (rackHandKey !== key) { rackHandKey = key; rack = new Array(SLOTS).fill(null); arrange(g.hand, ok, 'run'); }
+  syncRack(g.hand);
+  if (sel && !g.hand.includes(sel)) sel = null;
+  rackEl.innerHTML = rack.map((t, i) => `<div class="slot" data-slot="${i}">${t ? tileHTML(t, ok, '', [t === sel ? 'selected' : '', t === g.drawn ? 'new-tile' : ''].join(' ')) : ''}</div>`).join('');
+  const canDiscard = myTurn && g.phase === 'discard';
+  $('#okDiscardBtn').disabled = !(canDiscard && sel);
+  const canFinish = canDiscard && sel && !!winType(g.hand.filter(t => t !== sel), ok);
+  $('#okFinishBtn').disabled = !canFinish;
+  $('#okFinishBtn').classList.toggle('pulse', !!canFinish);
+  $('#okFinishZone').classList.toggle('active', canDiscard);
+  $('#okMyDiscard').innerHTML = (g.discards[s.me] ? tileHTML(g.discards[s.me], ok) : '') + '<span>At</span>';
+  $('#okMyDiscard').classList.toggle('active', canDiscard);
+}
+
+function status(s, api) {
+  const g = s.game;
+  if (!g.hand) return '👀 İzliyorsun';
+  if (s.turn !== s.me) return 'Sıra: <b>' + esc(api.name(s.turn)) + '</b>';
+  if (g.phase === 'draw') return '<b>Sıra sende!</b> Ortadan ya da soldakinin attığı taştan çek';
+  const can = g.hand.some(t => winType(g.hand.filter(x => x !== t), g.okey));
+  return can ? '<b>Bitebilirsin!</b> Taşı seç → "Bitir"' : '<b>Bir taş at</b> (sürükle ya da seç → At)';
+}
+
+async function animate(events, s, prev, api) {
+  const g = s.game;
+  for (const e of events) {
+    if (e.type === 'draw') {
+      const from = e.src === 'drawDeck' ? U.rect($('#okDeck')) : U.rect($(`.ok-discard[data-dpid="${e.from}"]`));
+      const to = e.pid === s.me ? U.rect($('#okRack')) : U.rect(api.seatEl(e.pid));
+      await U.fly(from, to, tileHTML(e.pid === s.me ? e.secret : e.tile, g.okey), { duration: 380, scaleTo: e.pid === s.me ? 1 : 0.6 });
+    } else if (e.type === 'discard') {
+      const mine = e.pid === s.me ? $(`#okRack .tile[data-tid="${e.tile}"]`) : null;
+      const from = U.rect(mine) || U.rect(api.seatEl(e.pid));
+      if (mine) mine.style.visibility = 'hidden';
+      const to = e.pid === s.me ? U.rect($('#okMyDiscard')) : U.rect($(`.ok-discard[data-dpid="${e.pid}"]`));
+      await U.fly(from, to, tileHTML(e.tile, g.okey), { duration: 380 });
+    } else if (e.type === 'finish') {
+      const from = e.pid === s.me ? U.rect($('#okRack')) : U.rect(api.seatEl(e.pid));
+      await U.fly(from, U.rect($('#okFinishZone')), tileHTML(e.tile, g.okey), { duration: 450 });
+    } else if (e.type === 'oend' && e.winner) {
+      U.bigText(e.okeyThrow ? 'OKEY ATTI! 🀄' : e.wt === 'pairs' ? 'ÇİFTTEN BİTTİ!' : 'BİTTİ! 🀄', 'okey');
+      await U.sleep(900);
+    }
+  }
+}
+
+GAMES.okey = {
+  meta: {
+    id: 'okey', title: 'Okey', icon: '🀄', min: 4, max: 4, fill: 4, seats: 4, teams: true, turnMs: 45000, botDelay: 1200,
+    desc: '4 kişilik; eksik koltuklara bot oturur. Göstergenin bir üstü okeydir. Taşları seri/grup perlere dizip ya da 7 çift yapıp son taşı atarak bitir. Eşli oyunda karşılıklı oturanlar takımdır.',
+    columns: [{ k: 'points', label: 'Puan', init: 20 }, { k: 'wins', label: '🏆', title: 'Kazanılan el' }],
+    scoreNote: 'Herkes 20 ile başlar. Biri bitince diğerleri −2 (okey atarak ya da çiftle −4, ikisi birden −8).',
+  },
+  start, turn: G => G.over ? null : G.turn, action, bot, view, filterEvent,
+  client: { render, animate, status },
+  winType, uncovered,
+};
+})();

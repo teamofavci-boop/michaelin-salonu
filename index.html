@@ -2,15 +2,19 @@
 <html lang="tr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>Papaz Kaçtı</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👑</text></svg>">
-<link rel="stylesheet" href="style.css?v=4">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Michael'ın Salonu</title>
+<meta name="theme-color" content="#0b1f17">
+<meta name="description" content="Papaz Kaçtı, Okey, Pişti ve Bloom — arkadaşlarınla ya da botlarla oyna.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css?v=6">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
 
-<!-- GİRİŞ EKRANI -->
+<!-- GİRİŞ -->
 <section id="home" class="screen active">
   <div class="home-card">
     <div class="logo">
@@ -19,8 +23,8 @@
         <div class="mini-card king">K<span>♚</span></div>
         <div class="mini-card">7<span>♣</span></div>
       </div>
-      <h1>Papaz Kaçtı</h1>
-      <p class="tagline">Papazı elinde tutan kaybeder!</p>
+      <h1>Michael'ın Salonu</h1>
+      <p class="tagline">Papaz Kaçtı · Okey · Pişti · Bloom</p>
     </div>
 
     <label class="field">
@@ -37,30 +41,29 @@
       <button id="joinBtn" class="btn">Katıl</button>
     </div>
 
+    <button id="offlineBtn" class="btn big ghost">🤖 Çevrim dışı oyna (botlarla)</button>
+    <a id="apkBtn" class="btn big apk hidden" href="#" target="_blank" rel="noopener">📱 Android uygulamasını indir (APK)</a>
+
     <details class="rules">
-      <summary>Nasıl oynanır?</summary>
-      <ul>
-        <li>52'lik desteden 3 papaz (K) çıkarılır, 49 kart oyuncular arasında dağıtılır.</li>
-        <li>Elindeki aynı değerdeki iki kartı (ör. 7♣ ve 7♥) eşleyip atarsın.</li>
-        <li>Sıra sende olduğunda senden önce kart çeken oyuncunun elinden kapalı bir kart çekersin; sonra sıradaki oyuncu senden çeker.</li>
-        <li>Kartlarını bitiren oyundan çıkar ve izler.</li>
-        <li>En son elinde papaz kalan kaybeder! 👑</li>
-        <li>Puan: ilk bitiren en çok puanı alır, papazda kalan 0 puan alır.</li>
-      </ul>
+      <summary>Oyunlar ve kurallar</summary>
+      <p><b>👑 Papaz Kaçtı:</b> 3 papaz çıkarılır, çiftler atılır, sırayla önceki oyuncudan kart çekilir. Papaz en son kimde kalırsa kaybeder.</p>
+      <p><b>🀄 Okey:</b> 4 kişilik. 106 taş, gösterge taşının bir üstü okeydir. Taşlarını per (seri/grup) yaparak ya da 7 çift dizerek bitir.</p>
+      <p><b>🂡 Pişti:</b> 2–4 kişi. Yerdeki son kartla aynı kartı ya da Vale atarak yığını al. Tek kartlık yığını eşlersen Pişti (10), Vale ile Vale Pişti (20).</p>
+      <p><b>🌸 Bloom:</b> 7 kart. Açılan kartın rengindeki Aslar jokerdir. 3'lü/4'lü ve sıralı perlerle ya da 7 kartın hepsi tek sıra (aynı tür, örn. ♥3-4-5-6-7-8-9) olunca bitir. Bitene −10 (jokerle −20), diğerlerine eldeki per olmayan kartların toplamı. En az puan kazanır.</p>
     </details>
     <p id="homeMsg" class="msg"></p>
   </div>
 </section>
 
-<!-- OYUN EKRANI -->
+<!-- OYUN -->
 <section id="game" class="screen">
   <header class="topbar">
     <div class="room-info">
       <span class="label">Oda</span>
       <b id="roomCode">-----</b>
-      <button id="copyLinkBtn" class="btn tiny" title="Davet bağlantısını kopyala">🔗 Davet</button>
+      <button id="copyLinkBtn" class="btn tiny share-trigger" title="Davet gönder">📤 Davet</button>
     </div>
-    <div id="roundInfo" class="round-info"></div>
+    <div id="gameTitle" class="round-info"></div>
     <div class="top-actions">
       <button id="scoreToggle" class="btn tiny">🏆 Skor</button>
       <button id="leaveBtn" class="btn tiny danger">Çık</button>
@@ -69,43 +72,27 @@
 
   <main class="game-main">
     <div class="table-wrap">
-      <div id="table" class="table">
-        <div class="felt"></div>
-        <div id="seats"></div>
-        <div id="center" class="center">
-          <div id="pile" class="pile"></div>
-          <div id="centerText" class="center-text"></div>
-        </div>
-      </div>
-
-      <div id="drawZone" class="draw-zone hidden">
-        <div class="draw-title"><span id="drawTitle"></span></div>
-        <div id="timerBar" class="timer-bar"><div></div></div>
-        <div id="drawCards" class="draw-cards"></div>
-      </div>
-
-      <div id="handArea" class="hand-area">
-        <div id="hand" class="hand"></div>
-      </div>
-
+      <div id="gameArea" class="game-area"></div>
+      <div id="turnBar" class="turn-bar hidden"><div></div></div>
       <div class="bottombar">
-        <label class="toggle">
-          <input type="checkbox" id="autoToggle" checked>
+        <label id="autoplayWrap" class="toggle hidden" title="Sıra sana gelince bot senin yerine oynar">
+          <input type="checkbox" id="autoplayToggle">
           <span class="slider"></span>
-          <span class="toggle-label">Otomatik at</span>
+          <span class="toggle-label">🤖 Otomatik oyna</span>
         </label>
-        <button id="discardAllBtn" class="btn small">Çiftleri At</button>
+        <div id="controls" class="controls"></div>
         <div id="status" class="status"></div>
       </div>
     </div>
 
+    <div id="scoreBackdrop" class="score-backdrop"></div>
     <aside id="scorePanel" class="score-panel">
-      <h3>🏆 Skor Tablosu</h3>
+      <div class="score-head-row"><h3 id="scoreTitle">🏆 Skor</h3><button id="scoreClose" class="btn tiny close-x">✕</button></div>
       <table class="score-table">
-        <thead><tr><th>#</th><th>Oyuncu</th><th title="Puan">Puan</th><th title="Birincilik">🥇</th><th title="Papazda kalma">👑</th></tr></thead>
+        <thead><tr id="scoreHead"></tr></thead>
         <tbody id="scoreBody"></tbody>
       </table>
-      <p class="score-note">İlk bitiren en çok puanı alır. 👑 = papazda kalma sayısı.</p>
+      <p id="scoreNote" class="score-note"></p>
       <h3 class="chat-title">💬 Sohbet</h3>
       <div id="chatLog" class="chat-log"></div>
     </aside>
@@ -113,10 +100,17 @@
 
   <!-- LOBİ -->
   <div id="lobby" class="overlay hidden">
-    <div class="panel">
+    <div class="panel lobby-panel">
       <h2>Bekleme Odası</h2>
-      <p class="sub">Arkadaşlarına kodu gönder: <b id="lobbyCode" class="code-pill"></b></p>
-      <button id="lobbyCopy" class="btn small">🔗 Davet bağlantısını kopyala</button>
+      <div id="lobbyCodeRow">
+        <p class="sub">Oda kodu: <b id="lobbyCode" class="code-pill"></b></p>
+        <button id="lobbyShare" class="btn small share-trigger">📤 Davet bağlantısını gönder</button>
+      </div>
+      <h4 class="sec">Oyun seç</h4>
+      <div id="gamePicker" class="game-picker"></div>
+      <p id="gameDesc" class="game-desc"></p>
+      <div id="seatPicker" class="seat-picker hidden"></div>
+      <h4 class="sec">Oyuncular</h4>
       <ul id="lobbyList" class="lobby-list"></ul>
       <div id="lobbyActions"></div>
     </div>
@@ -125,14 +119,27 @@
   <!-- EL SONU -->
   <div id="endOverlay" class="overlay hidden">
     <div class="panel end-panel">
-      <div class="end-king"><div class="card face red-none king-card"><span class="c-rank">K</span><span class="c-suit">♚</span></div></div>
+      <div id="endHero" class="end-hero"></div>
       <h2 id="endTitle"></h2>
       <ol id="endList" class="end-list"></ol>
       <div id="endActions"></div>
     </div>
   </div>
 
-  <!-- EMOJİ SOHBET -->
+  <!-- PAPAZ SENDE KALDI -->
+  <div id="kingSlam" class="king-slam hidden"></div>
+
+  <!-- PAYLAŞ -->
+  <div id="sharePanel" class="overlay sheet hidden">
+    <div class="panel share-panel">
+      <h3>📤 Davet bağlantısını gönder</h3>
+      <p id="shareUrl" class="share-url"></p>
+      <div id="shareLinks" class="share-links"></div>
+      <button id="shareCancel" class="btn small">Vazgeç</button>
+    </div>
+  </div>
+
+  <!-- EMOJİ -->
   <button id="emojiBtn" class="emoji-btn" title="Emoji gönder">😀</button>
   <div id="emojiPicker" class="emoji-picker"></div>
 </section>
@@ -140,6 +147,11 @@
 <div id="fx"></div>
 <div id="toasts"></div>
 
-<script src="game.js?v=4"></script>
+<script src="js/util.js?v=6"></script>
+<script src="js/games/papaz.js?v=6"></script>
+<script src="js/games/pisti.js?v=6"></script>
+<script src="js/games/bloom.js?v=6"></script>
+<script src="js/games/okey.js?v=6"></script>
+<script src="js/core.js?v=6"></script>
 </body>
 </html>
