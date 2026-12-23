@@ -266,31 +266,93 @@ function syncRack(hand) {
   }
 }
 
-function arrange(hand, ok, mode) {
-  const okeys = hand.filter(t => isOkeyTile(t, ok));
-  const rest = hand.filter(t => !isOkeyTile(t, ok));
-  let sorted;
-  if (mode === 'pairs') {
-    const key = t => { const e = eff(t, ok); return e.c + e.n; };
-    const cnt = {}; rest.forEach(t => cnt[key(t)] = (cnt[key(t)] || 0) + 1);
-    sorted = rest.slice().sort((a, b) => (cnt[key(b)] >= 2) - (cnt[key(a)] >= 2) || eff(a, ok).n - eff(b, ok).n || key(a).localeCompare(key(b)));
-  } else if (mode === 'group') {
-    sorted = rest.slice().sort((a, b) => eff(a, ok).n - eff(b, ok).n || COLORS.indexOf(eff(a, ok).c) - COLORS.indexOf(eff(b, ok).c));
-  } else {
-    sorted = rest.slice().sort((a, b) => COLORS.indexOf(eff(a, ok).c) - COLORS.indexOf(eff(b, ok).c) || eff(a, ok).n - eff(b, ok).n);
-  }
-  const all = [...sorted, ...okeys];
-  rack = new Array(SLOTS).fill(null);
-  // gruplar arasında boşluk bırak (renk ya da sayı değişince)
-  let pos = 0, prev = null; const R = ROW();
-  for (const t of all) {
-    const e = isOkeyTile(t, ok) ? { c: '*', n: 99 } : eff(t, ok);
-    if (prev && pos % R !== 0) {
-      const brk = mode === 'group' ? e.n !== prev.n : mode === 'pairs' ? (e.c + e.n) !== (prev.c + prev.n) && pos % 2 === 0 : (e.c !== prev.c || e.n !== prev.n + 1);
-      if (brk && pos % R < R - 1 && all.length + (pos - all.indexOf(t)) < SLOTS - 1) pos++;
+/* En iyi per dizilişi: seri (aynı renk ardışık, 12-13-1 dahil) ve grup (farklı renk aynı sayı)
+   birleşimlerinden, per dışında en az taş kalanı seçer. Okeyler joker olarak kullanılır. */
+function bestMelds(tiles, ok) {
+  let J = 0; const real = [];
+  for (const t of tiles) { if (isOkeyTile(t, ok)) J++; else { const e = eff(t, ok); real.push(e.c + e.n); } }
+  real.sort((x, y) => (+x.slice(1)) - (+y.slice(1)) || x.localeCompare(y));
+  const memo = new Map();
+  const better = (a, b) => !b || a.left < b.left || (a.left === b.left && a.jUsed < b.jUsed);
+  const solve = (rest, j) => {
+    if (!rest.length) return { left: 0, jUsed: 0, melds: [] };
+    const key = rest.join(',') + '|' + j;
+    if (memo.has(key)) return memo.get(key);
+    const c = rest[0], col = c[0], n = +c.slice(1), others = rest.slice(1);
+    let r0 = solve(others, j);
+    let best = { left: r0.left + 1, jUsed: r0.jUsed, melds: r0.melds, single: c };
+    const tryMeld = (meld, nr, jj) => {
+      const r = solve(nr, jj);
+      const cand = { left: r.left, jUsed: r.jUsed + (j - jj), melds: [meld, ...r.melds] };
+      if (better(cand, best)) best = cand;
+    };
+    // grup
+    const same = []; const seen = new Set([col]);
+    others.forEach(x => { if (+x.slice(1) === n && !seen.has(x[0])) { seen.add(x[0]); same.push(x); } });
+    const subs = [[]]; same.forEach(x => subs.slice().forEach(sb => subs.push([...sb, x])));
+    for (const sb of subs) for (const size of [3, 4]) {
+      const need = size - 1 - sb.length; if (need < 0 || need > j) continue;
+      const nr = others.slice(); sb.forEach(x => nr.splice(nr.indexOf(x), 1));
+      tryMeld([c, ...sb, ...Array(need).fill('*')], nr, j - need);
     }
-    if (pos >= SLOTS) pos = rack.findIndex(x => !x);
-    rack[pos++] = t; prev = e;
+    // seri: c'den önce okey olabilir; 13'ten sonra 1 gelebilir
+    for (let lead = 0; lead <= j; lead++) {
+      const st = n - lead; if (st < 1) continue;
+      for (let len = Math.max(3, lead + 1); st + len - 1 <= 14; len++) {
+        let jj = j - lead, nr = others.slice(), okk = true; const meld = Array(lead).fill('*').concat([c]);
+        for (let k = lead + 1; k < len && okk; k++) {
+          const want = st + k === 14 ? 1 : st + k, idx = nr.indexOf(col + want);
+          if (idx >= 0) { nr.splice(idx, 1); meld.push(col + want); } else if (jj > 0) { jj--; meld.push('*'); } else okk = false;
+        }
+        if (okk) tryMeld(meld, nr, jj);
+      }
+    }
+    if (n === 1) for (let len = 3; len <= 13; len++) {             // ... 12, 13, 1
+      let jj = j, nr = others.slice(), okk = true; const meld = [];
+      for (let v = 14 - len + 1; v <= 13 && okk; v++) {
+        const idx = nr.indexOf(col + v);
+        if (idx >= 0) { nr.splice(idx, 1); meld.push(col + v); } else if (jj > 0) { jj--; meld.push('*'); } else okk = false;
+      }
+      if (okk) { meld.push(c); tryMeld(meld, nr, jj); }
+    }
+    memo.set(key, best);
+    return best;
+  };
+  const res = solve(real, J);
+  // kodları taşlara geri çevir
+  const pool = {}, jokers = [];
+  for (const t of tiles) { if (isOkeyTile(t, ok)) jokers.push(t); else { const e = eff(t, ok); (pool[e.c + e.n] = pool[e.c + e.n] || []).push(t); } }
+  const melds = res.melds.map(m => m.map(code => code === '*' ? jokers.shift() : pool[code].shift()));
+  const left = [].concat(...Object.values(pool)).sort((x, y) => COLORS.indexOf(eff(x, ok).c) - COLORS.indexOf(eff(y, ok).c) || eff(x, ok).n - eff(y, ok).n);
+  return { melds, left: [...left, ...jokers] };
+}
+
+function arrange(hand, ok, mode) {
+  rack = new Array(SLOTS).fill(null);
+  const R = ROW();
+  let groups;
+  if (mode === 'pairs') {
+    const okeys = hand.filter(t => isOkeyTile(t, ok)), rest = hand.filter(t => !isOkeyTile(t, ok));
+    const key = t => { const e = eff(t, ok); return e.c + e.n; };
+    const by = {}; rest.forEach(t => (by[key(t)] = by[key(t)] || []).push(t));
+    const pairs = [], singles = [];
+    Object.values(by).forEach(arr => { while (arr.length >= 2) pairs.push(arr.splice(0, 2)); singles.push(...arr); });
+    singles.sort((x, y) => COLORS.indexOf(eff(x, ok).c) - COLORS.indexOf(eff(y, ok).c) || eff(x, ok).n - eff(y, ok).n);
+    singles.forEach(t => { if (okeys.length) pairs.push([t, okeys.shift()]); });
+    groups = [...pairs, ...singles.filter(t => !pairs.some(p => p.includes(t))).map(t => [t]), ...okeys.map(t => [t])];
+  } else {
+    const b = bestMelds(hand, ok);
+    groups = [...b.melds, ...(b.left.length ? [b.left] : [])];
+  }
+  // yerleştir: perler arasında bir boşluk; per sıraya sığmıyorsa alt sıraya geçir
+  const total = groups.reduce((a, g) => a + g.length, 0);
+  let gapsLeft = SLOTS - total;
+  let pos = 0;
+  for (const g of groups) {
+    const room = R - (pos % R);
+    if (g.length <= R && g.length > room && pos % R !== 0 && gapsLeft >= room) { gapsLeft -= room; pos += room; }
+    for (const t of g) { if (pos >= SLOTS) pos = rack.findIndex(x => !x); rack[pos++] = t; }
+    if (pos % R !== 0 && gapsLeft > 0) { pos++; gapsLeft--; }
   }
 }
 
@@ -306,8 +368,7 @@ function skeleton() {
       <div id="okDiscards"></div>
     </div>
     <div class="ok-tools">
-      <button class="btn tool" data-arr="run">🔢 Seri diz</button>
-      <button class="btn tool" data-arr="group">🎨 Grup diz</button>
+      <button class="btn tool" data-arr="auto">🧩 Otomatik diz</button>
       <button class="btn tool" data-arr="pairs">👯 Çift diz</button>
       <button id="okDiscardBtn" class="btn tool">⬇ At</button>
       <button id="okFinishBtn" class="btn tool primary">🏁 Bitir</button>
@@ -482,7 +543,7 @@ function render(s, api) {
   const rackEl = $('#okRack');
   if (!g.hand) { rackEl.innerHTML = '<div class="hand-empty">👀 İzleyicisin</div>'; return; }
   const key = s.round + ':' + s.gameId;
-  if (rackHandKey !== key) { rackHandKey = key; rack = new Array(SLOTS).fill(null); arrange(g.hand, ok, 'run'); }
+  if (rackHandKey !== key) { rackHandKey = key; rack = new Array(SLOTS).fill(null); arrange(g.hand, ok, 'auto'); }
   if (pendingSlot !== null) {                                  // sürükleyip bırakılan yere yerleştir
     const nw = g.hand.find(t => !rack.includes(t));
     if (nw && !rack[pendingSlot]) rack[pendingSlot] = nw;
@@ -538,7 +599,7 @@ GAMES.okey = {
   },
   start, turn: G => G.over ? null : G.turn, action, bot, view, filterEvent,
   client: { render, animate, status },
-  winType, uncovered,
+  winType, uncovered, _best: bestMelds,
   teamReply: (G, bot, i) => i === 0 ? 7 : i === 1 ? (uncovered(G.hands[bot], G.okey) <= 2 ? 2 : 5) : i === 9 ? null : null,
 };
 })();
