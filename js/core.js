@@ -487,6 +487,7 @@ async function applyState(s) {
   const animate = !first && pending <= 2 && !document.hidden;
   const g = GAMES[s.gameId];
   const prev = S;
+  updateLeaveLabel();
   if (s.phase !== 'lobby') $('#lobby').classList.add('hidden');
   if (s.phase === 'playing') $('#endOverlay').classList.add('hidden');
   if (g && g.client.animate && animate && s.game) {
@@ -638,8 +639,10 @@ function renderEnd(s, g, isHost) {
   $('#endActions').innerHTML = isHost
     ? `<button class="btn primary big" id="newRoundBtn">🔄 Yeni El</button>
        <button class="btn small" id="toLobbyBtn" style="margin-top:8px">🎲 Oyun Değiştir / Bot Ekle</button>
+       <button class="btn small danger" id="endLeaveBtn" style="margin-top:8px">🚪 ${s.offline ? 'Oyundan Çık' : 'Odayı Kapat'}</button>
        <p class="wait" style="margin-top:8px">Oda kapatılana kadar oyun devam eder.</p>`
-    : '<p class="wait">Yöneticinin yeni eli başlatması bekleniyor...</p>';
+    : `<p class="wait">Yöneticinin yeni eli başlatması bekleniyor...</p>
+       <button class="btn small danger" id="endLeaveBtn" style="margin-top:8px">🚪 Masadan Çık</button>`;
   if (wasHidden && sm.winners && sm.winners.includes(s.me)) U.confetti({ left: innerWidth / 2 - 50, top: innerHeight / 3, width: 100, height: 10 }, 80);
 }
 window.SALON_holdEnd = v => { renderEnd._hold = v; if (!v) render(); };
@@ -812,6 +815,10 @@ function leaveRoom() {
   }
 }
 $('#leaveBtn').onclick = leaveRoom;
+function updateLeaveLabel() {
+  const b = $('#leaveBtn'); if (!b) return;
+  b.textContent = !C.isHost ? '🚪 Masadan Çık' : (H && H.offline ? '🚪 Çık' : '🚪 Odayı Kapat');
+}
 // El sonu penceresi açılır açılmaz gelen (sürükle-bırakın) tıklaması bir düğmeye basmasın
 $('#endOverlay').addEventListener('click', e => { if (Date.now() - (+$('#endOverlay').dataset.shownAt || 0) < 700) { e.stopPropagation(); e.preventDefault(); } }, true);
 $('#lobbyBack').onclick = leaveRoom;
@@ -832,6 +839,7 @@ document.addEventListener('click', e => {
   if (t.closest('#startBtn')) send({ t: 'start' });
   else if (t.closest('#newRoundBtn')) send({ t: 'start' });
   else if (t.closest('#toLobbyBtn')) send({ t: 'lobby' });
+  else if (t.closest('#endLeaveBtn')) leaveRoom();
   else if (t.closest('#addBotBtn')) send({ t: 'addBot' });
   else if (t.closest('[data-kick]')) send({ t: 'kick', pid: t.closest('[data-kick]').dataset.kick });
   else if (t.closest('[data-sit]')) send({ t: 'sit', idx: +t.closest('[data-sit]').dataset.sit });

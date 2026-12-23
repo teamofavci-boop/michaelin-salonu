@@ -638,3 +638,6 @@ body.ok-drag-draw .rack { outline: 3px dashed rgba(244,197,66,.7); outline-offse
   .ok-discard .tile { --tw: 24px; }
   .ok .ok-center { gap: 8px; padding: 6px 8px; }
 }
+
+.btn.danger { background: #8e2433; color: #fff; }
+.btn.danger:hover { background: #a82b3d; }
