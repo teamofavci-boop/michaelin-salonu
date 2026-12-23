@@ -456,7 +456,10 @@ function goHome(message) {
   history.replaceState(null, '', location.pathname);
 }
 
-function showScreen(id) { $$('.screen').forEach(s => s.classList.toggle('active', s.id === id)); }
+function showScreen(id) {
+  $$('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  if (id === 'game' && !(history.state && history.state.room)) history.pushState({ room: 1 }, '');
+}
 
 /* ---------- API (oyun modüllerine verilen) ---------- */
 const api = {
@@ -796,7 +799,8 @@ $('#copyLinkBtn').onclick = ev => { ev.stopPropagation(); shareInvite(); };
 $('#lobbyShare').onclick = ev => { ev.stopPropagation(); shareInvite(); };
 $('#shareCancel').onclick = () => $('#sharePanel').classList.add('hidden');
 
-$('#leaveBtn').onclick = () => {
+function leaveRoom() {
+  if (C.isHost && H && H.offline) { send({ t: 'close' }); goHome(''); return; }
   if (C.isHost) {
     if (!confirm('Odayı kapatırsan oyun herkes için sona erer. Kapatılsın mı?')) return;
     send({ t: 'close' });
@@ -805,7 +809,17 @@ $('#leaveBtn').onclick = () => {
     if (!confirm('Odadan çıkmak istiyor musun?')) return;
     goHome('');
   }
-};
+}
+$('#leaveBtn').onclick = leaveRoom;
+$('#lobbyBack').onclick = leaveRoom;
+// Telefonun geri tuşu: odadayken ana sayfaya dönmek yerine çıkışı sor
+window.addEventListener('popstate', () => {
+  if ($('#game').classList.contains('active')) {
+    history.pushState({ room: 1 }, '');
+    if (!$('#sharePanel').classList.contains('hidden')) { $('#sharePanel').classList.add('hidden'); return; }
+    leaveRoom();
+  }
+});
 
 document.addEventListener('change', e => { if (e.target.id === 'teamsToggle') send({ t: 'teams', on: e.target.checked }); });
 $('#autoplayToggle').onchange = e => send({ t: 'pref', k: 'autoplay', v: e.target.checked });

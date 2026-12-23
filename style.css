@@ -574,3 +574,7 @@ body.shake #game { animation: screenshake .55s; }
   .bottombar { padding-right: 62px; }
   .sp-felt { inset: 40px 60px; }
 }
+
+.lobby-panel { position: relative; }
+.lobby-back { position: absolute; top: 12px; left: 12px; background: rgba(255,255,255,.08); border: 1px solid #2b5442; color: var(--text); border-radius: 10px; padding: 6px 10px; font-weight: 700; cursor: pointer; font-size: .85rem; }
+.lobby-back:hover { background: rgba(255,255,255,.16); }
