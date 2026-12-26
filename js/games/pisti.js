@@ -242,7 +242,7 @@ async function pistiSlam(top, card, pts, who, mine, music) {
     <div class="slam-who">${mine ? '🎉 Sen yaptın!' : esc(who)}</div>
     ${music ? `<div class="slam-music">🎵${mine ? ' <button class="btn primary" id="fxSkip">⏭ Geç</button>' : ''}</div>` : ''}`;
   box.classList.remove('hidden');
-  if (navigator.vibrate) { try { navigator.vibrate([60, 40, 120]); } catch (e) {} }
+  U.buzz([60, 40, 120]);
   setTimeout(() => document.body.classList.add('shake'), 1000);
   setTimeout(() => document.body.classList.remove('shake'), 1550);
   let playing = false;

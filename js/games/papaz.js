@@ -327,7 +327,7 @@ async function kingSlam(king) {
   const box = $('#kingSlam');
   box.innerHTML = `<div class="slam-card">${cardHTML(king, '', 'slam')}</div><div class="slam-text">PAPAZ SENDE KALDI!</div>`;
   box.classList.remove('hidden');
-  if (navigator.vibrate) { try { navigator.vibrate([80, 60, 200]); } catch (e) {} }
+  U.buzz([80, 60, 200]);
   setTimeout(() => document.body.classList.add('shake'), 1150);
   setTimeout(() => document.body.classList.remove('shake'), 1750);
   await U.sleep(2900);

@@ -6,7 +6,10 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.view.Window;
 import android.Manifest;
 import android.content.pm.PackageManager;
@@ -131,6 +134,18 @@ public class MainActivity extends Activity {
         public int version() {
             try { return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); }
             catch (Exception e) { return 1; }
+        }
+
+        /** Sıra gelince telefonu titret (WebView'in titreşimi her telefonda çalışmıyor). */
+        @JavascriptInterface
+        public void vibrate(int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v == null || !v.hasVibrator()) return;
+                int d = Math.max(30, Math.min(ms, 1000));
+                if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(d, VibrationEffect.DEFAULT_AMPLITUDE));
+                else v.vibrate(d);
+            } catch (Exception e) { }
         }
 
         @JavascriptInterface

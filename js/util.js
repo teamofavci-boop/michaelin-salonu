@@ -83,7 +83,51 @@ U.confetti = (r, n = 40) => {
 U.rect = el => el ? el.getBoundingClientRect() : null;
 
 // Bir öğeyi (html) bir dikdörtgenden diğerine uçurur
-U.fly = (from, to, html, { duration = 520, flip = false, rotate = 0, scaleTo = 1 } = {}) => new Promise(res => {
+/* ---------- Ses (WebAudio ile üretilir, dosya gerekmez) ---------- */
+let actx = null, lastSfx = 0;
+U.soundOn = () => localStorage.getItem('ms_sound') !== '0';
+function ac() {
+  if (!actx) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; actx = new A(); }
+  if (actx.state === 'suspended') actx.resume().catch(() => {});
+  return actx;
+}
+document.addEventListener('pointerdown', () => { ac(); }, { capture: true });
+// kind: 'card' (kart atma), 'deal' (dağıtma, daha hafif), 'turn' (sıra sende)
+U.sfx = kind => {
+  if (!U.soundOn() || document.hidden) return;
+  const c = ac(); if (!c || c.state !== 'running') return;
+  const now = c.currentTime;
+  if (kind !== 'turn') {
+    if (performance.now() - lastSfx < 35) return;          // dağıtırken üst üste binmesin
+    lastSfx = performance.now();
+    const len = kind === 'deal' ? 0.07 : 0.11;
+    const buf = c.createBuffer(1, Math.floor(c.sampleRate * len), c.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) { const t = i / d.length; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 2.2) * (t < 0.08 ? t / 0.08 : 1); }
+    const src = c.createBufferSource(); src.buffer = buf;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = kind === 'deal' ? 2600 : 1800 + Math.random() * 500; bp.Q.value = 0.9;
+    const g = c.createGain(); g.gain.value = kind === 'deal' ? 0.22 : 0.38;
+    src.connect(bp); bp.connect(g); g.connect(c.destination); src.start(now);
+  } else {
+    [880, 1318].forEach((f, i) => {
+      const o = c.createOscillator(), g = c.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, now + i * 0.12); g.gain.exponentialRampToValueAtTime(0.18, now + i * 0.12 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.12 + 0.35);
+      o.connect(g); g.connect(c.destination); o.start(now + i * 0.12); o.stop(now + i * 0.12 + 0.4);
+    });
+  }
+};
+// Titreşim: Android uygulamasında telefonun kendi titreşimi, tarayıcıda Vibration API
+U.buzz = pattern => {
+  try {
+    if (window.AndroidBridge && window.AndroidBridge.vibrate) { window.AndroidBridge.vibrate(Array.isArray(pattern) ? pattern.reduce((a, b) => a + b, 0) : pattern); return true; }
+    if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) return navigator.vibrate(pattern);
+  } catch (e) {}
+  return false;
+};
+
+U.fly = (from, to, html, { duration = 520, flip = false, rotate = 0, scaleTo = 1, sound } = {}) => new Promise(res => {
+  if (sound !== false) U.sfx(sound || (duration < 420 ? 'deal' : 'card'));
   if (!from || !to) return res();
   const d = document.createElement('div');
   d.className = 'fly' + (flip ? ' inner-flip' : '');

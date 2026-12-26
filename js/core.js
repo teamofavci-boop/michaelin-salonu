@@ -52,7 +52,18 @@ function newHost(code, peer, name, offline) {
   H.players.push({ id: CID, name, connected: true, bot: false });
   if (peer) {
     peer.on('connection', hostOnConnection);
-    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
+    peer.on('disconnected', () => { try { if (!peer._msDead && !peer.destroyed) peer.reconnect(); } catch (e) {} });
+    peer.on('error', err => { if (err && err.type === 'unavailable-id' && H && H.peer === peer) demoteHost(); });
+    // yoklama: sessiz kalan oyuncu kopmuş sayılır (bot hemen yerine oynar)
+    const hb = setInterval(() => {
+      if (!H || H.peer !== peer) { clearInterval(hb); return; }
+      const now = Date.now();
+      for (const id in H.conns) {
+        const c = H.conns[id];
+        if (c.lastSeen && now - c.lastSeen > 16000) { try { c.close(); } catch (e) {} hostOnClose(c); continue; }
+        try { c.send({ t: 'ping' }); } catch (e) {}
+      }
+    }, 4000);
   }
 }
 
@@ -74,12 +85,16 @@ function hostCreate(name) {
   });
 }
 
+// Peer'i kalıcı kapat (kapanırken kendini yeniden bağlamasın ki oda kimliği serbest kalsın)
+function killPeer(peer, delay) { if (!peer) return; peer._msDead = true; setTimeout(() => { try { peer.destroy(); } catch (e) {} }, delay || 0); }
 const hp = id => H.players.find(p => p.id === id);
 const mod = () => GAMES[H.gameId];
 
 function hostOnConnection(conn) {
   conn.on('data', msg => {
     if (!msg || typeof msg !== 'object') return;
+    conn.lastSeen = Date.now();
+    if (msg.t === 'pong') return;
     if (msg.t === 'hello') return hostHello(conn, msg);
     if (conn.pid) hostHandle(conn.pid, msg);
   });
@@ -167,6 +182,13 @@ function hostHandle(pid, msg) {
     case 'lobby': if (isHost) { stopTimers(); H.phase = 'lobby'; H.G = null; H.summary = null; afterChange(); } break;
     case 'setGame':
       if (isHost && H.phase !== 'playing' && GAMES[msg.game]) { H.gameId = msg.game; H.G = null; H.summary = null; H.phase = 'lobby'; afterChange(); }
+      break;
+    case 'switchGame':
+      if (isHost && H.phase !== 'playing' && GAMES[msg.game]) {
+        H.gameId = msg.game; H.G = null; H.summary = null; H.phase = 'lobby';
+        startRound();                              // yeterli oyuncu varsa yeni oyun hemen başlar
+        if (H.phase !== 'playing') afterChange();
+      }
       break;
     case 'addBot': {
       if (!isHost) return;
@@ -395,10 +417,11 @@ function runBot(pid, key) {
 
 function hostCloseRoom() {
   if (!H) return;
+  localStorage.removeItem('ms_host'); clearTimeout(H.snapTimer);
   stopTimers();
   for (const id in H.conns) { try { H.conns[id].send({ t: 'closed' }); } catch (e) {} }
   const peer = H.peer;
-  setTimeout(() => { try { peer && peer.destroy(); } catch (e) {} }, 400);
+  killPeer(peer, 400);
   H = null;
 }
 
@@ -439,8 +462,87 @@ function hostSendTeam(pid, i) {
   }
 }
 
+/* ---------- Yönetici devri: oda durumu sıradaki oyuncuda yedeklenir ---------- */
+const ROOM_KEEP_MS = 10 * 60 * 1000;      // yönetici kopsa da oda 10 dk yaşar
+const SNAP_KEYS = ['code', 'players', 'gameId', 'phase', 'round', 'G', 'scores', 'prefs', 'seq', 'events', 'summary', 'seats', 'teams', 'music'];
+function snapshot() {
+  const d = { hostId: H.me, t: Date.now() };
+  SNAP_KEYS.forEach(k => d[k] = H[k]);
+  return JSON.parse(JSON.stringify(d));
+}
+function successorId() {
+  const p = H.players.find(x => x.id !== H.me && !x.bot && x.connected && H.conns[x.id] && H.conns[x.id].open);
+  return p ? p.id : null;
+}
+function queueSnap() {
+  if (!H || H.offline || H.snapTimer) return;
+  H.snapTimer = setTimeout(() => {
+    if (!H) return;
+    H.snapTimer = null;
+    const snap = snapshot(), succ = successorId();
+    snap.succ = succ;
+    try { localStorage.setItem('ms_host', JSON.stringify({ cid: H.me, name: C.name, snap })); } catch (e) {}
+    if (H.succ && H.succ !== succ && H.conns[H.succ]) { try { H.conns[H.succ].send({ t: 'snap', d: null }); } catch (e) {} }
+    H.succ = succ;
+    if (succ) { try { H.conns[succ].send({ t: 'snap', d: snap }); } catch (e) {} }
+  }, 700);
+}
+// başka biri yönetici olduysa (bağlantı kopmuşken) bu cihaz oyuncu olarak masaya döner
+function demoteHost() {
+  if (!H || H.offline) return;
+  for (const id in H.conns) { try { H.conns[id].send({ t: 'moved' }); } catch (e) {} }
+  const code = H.code, peer = H.peer;
+  stopTimers(); clearTimeout(H.snapTimer); H = null;
+  killPeer(peer, 300);
+  localStorage.removeItem('ms_host');
+  C.isHost = false; C.peer = null; C.conn = null; C.code = code;
+  toast('Bağlantın koptuğu için yöneticilik devredildi, masaya oyuncu olarak dönülüyor...');
+  rejoinLoop();
+}
+// odanın kimliğini almaya çalış (yönetici olmak için)
+function claimRoom(code) {
+  return new Promise(res => {
+    if (typeof Peer === 'undefined') return res(null);
+    const peer = new Peer(PEER_PREFIX + code);
+    let done = false;
+    const fin = v => { if (done) return; done = true; clearTimeout(to); if (!v) { try { peer.destroy(); } catch (e) {} } res(v); };
+    const to = setTimeout(() => fin(null), 8000);
+    peer.on('open', () => fin(peer));
+    peer.on('error', e => { console.warn('claimRoom', e && e.type); fin(null); });
+  });
+}
+function restoreHost(snap, peer, leaving) {
+  newHost(snap.code, peer, C.name, false);
+  SNAP_KEYS.forEach(k => { if (k in snap) H[k] = snap[k]; });
+  const now = Date.now();
+  H.players.forEach(p => {
+    if (p.bot) return;
+    if (p.id === CID) { p.connected = true; p.awayAt = 0; p.left = false; }
+    else if (p.id === snap.hostId && leaving) { p.connected = false; p.awayAt = 0; p.left = true; }
+    else { p.connected = false; p.awayAt = p.left ? 0 : now; }
+  });
+  if (!H.players.some(p => p.id === CID)) H.players.push({ id: CID, name: C.name, connected: true, bot: false });
+  H.turnKey = null; H.fx = null;
+}
+async function becomeHost(snap, leaving) {
+  const peer = await claimRoom(snap.code);
+  if (!peer) return false;
+  const old = C.conn, oldPeer = C.peer;
+  C.conn = null; C.peer = null;
+  try { old && old.close(); } catch (e) {}
+  try { oldPeer && oldPeer.destroy(); } catch (e) {}
+  restoreHost(snap, peer, leaving);
+  C.isHost = true; C.code = snap.code; C.snap = null; C.reconnecting = false; C.closing = false;
+  clearLast();
+  if (!$('#game').classList.contains('active')) enterGame(C.code, false);
+  afterChange();
+  toast('👑 Yöneticilik sana geçti. Oda devam ediyor.');
+  return true;
+}
+
 function hostBroadcast() {
   if (!H) return;
+  queueSnap();
   for (const p of H.players) {
     if (p.bot) continue;
     if (p.id === H.me) { const v = viewFor(p.id); setTimeout(() => clientReceive({ t: 'state', s: v }), 0); }
@@ -462,7 +564,8 @@ const act = a => send({ t: 'act', a });
 
 function clientJoin(code, name) {
   return new Promise((resolve, reject) => {
-    const peer = C.peer && !C.peer.destroyed ? C.peer : new Peer();
+    if (C.peer && (C.peer.destroyed || C.peer.disconnected)) { try { C.peer.destroy(); } catch (e) {} C.peer = null; }
+    const peer = C.peer || new Peer();
     C.peer = peer;
     let done = false;
     const connect = () => {
@@ -470,7 +573,13 @@ function clientJoin(code, name) {
       C.conn = conn;
       const to = setTimeout(() => { if (!done) { done = true; reject(new Error('timeout')); } }, 12000);
       conn.on('open', () => conn.send({ t: 'hello', cid: CID, name }));
-      conn.on('data', msg => { if (!done) { done = true; clearTimeout(to); resolve(); } clientReceive(msg); });
+      conn.on('data', msg => {
+        if (C.conn !== conn) return;
+        C.lastMsg = Date.now();
+        if (msg && msg.t === 'ping') { try { conn.send({ t: 'pong' }); } catch (e) {} return; }
+        if (!done) { done = true; clearTimeout(to); resolve(); }
+        clientReceive(msg);
+      });
       conn.on('close', () => onConnLost(conn));
     };
     peer.off && peer.off('error');
@@ -479,20 +588,40 @@ function clientJoin(code, name) {
   });
 }
 
+// yöneticiden 12 sn ses gelmezse bağlantı kopmuş say ve yeniden bağlan / gerekirse yönetici ol
+setInterval(() => {
+  if (C.isHost || !C.code || C.closing || C.reconnecting || !C.conn || document.hidden) return;
+  if (C.lastMsg && Date.now() - C.lastMsg > 15000) { const c = C.conn; try { c.close(); } catch (e) {} onConnLost(c); }
+}, 3000);
+
 async function onConnLost(conn) {
   if (C.closing || C.conn !== conn || C.reconnecting) return;
+  rejoinLoop();
+}
+
+// Masaya geri dön: 10 dk boyunca dener. Yedek bendeyse ve yönetici yoksa yönetici olurum.
+async function rejoinLoop(firstMsg) {
+  if (C.reconnecting) return;
   C.reconnecting = true;
-  toast('Bağlantı koptu, yeniden bağlanılıyor...');
-  for (let i = 0; i < 10; i++) {
-    await sleep(i ? 2500 : 800);
-    while (document.hidden && !C.closing) await sleep(1000);     // arka plandayken deneme harcama
-    if (C.closing) { C.reconnecting = false; return; }
+  toast(firstMsg || 'Bağlantı koptu, yeniden bağlanılıyor...');
+  const start = Date.now();
+  for (let i = 0; Date.now() - start < ROOM_KEEP_MS; i++) {
+    await sleep(i ? Math.min(5000, 1500 + i * 400) : 600);
+    while (document.hidden && !C.closing) await sleep(1000);       // arka plandayken bekle
+    if (C.closing || C.isHost) { C.reconnecting = false; return; }
+    const snap = C.snap && C.snap.succ === CID ? C.snap : null;
+    if (snap && i >= 1 && await becomeHost(snap, false)) return;
     if (i > 2) { try { C.peer && C.peer.destroy(); } catch (e) {} C.peer = null; }
-    try { await clientJoin(C.code, C.name); C.reconnecting = false; toast('Yeniden bağlandın ✔'); return; } catch (e) {}
+    try {
+      await clientJoin(C.code, C.name);
+      C.reconnecting = false; saveLast(); toast('Masaya geri döndün ✔');
+      if (!$('#game').classList.contains('active')) enterGame(C.code, false);
+      return;
+    } catch (e) {}
+    if (i % 6 === 5) toast('Masa bekleniyor... (yönetici geri dönerse ya da devredilirse girilecek)');
   }
   C.reconnecting = false;
-  goHome('Odaya bağlantı kurulamadı. Oda kapanmış olabilir. Yeniden denemek için "Katıl"a bas.');
-  if (getLast()) $('#codeInput').value = getLast().code;
+  goHome('Odaya bağlantı kurulamadı. Oda kapanmış olabilir.');
 }
 
 function clientReceive(msg) {
@@ -501,6 +630,9 @@ function clientReceive(msg) {
     queue = queue.then(() => applyState(msg.s)).catch(e => console.error(e)).finally(() => pending--);
   } else if (msg.t === 'emoji') showEmoji(msg.pid, msg.e);
   else if (msg.t === 'team' && TEAM_MSGS[msg.game] && TEAM_MSGS[msg.game][msg.i]) showEmoji(msg.pid, TEAM_MSGS[msg.game][msg.i], true);
+  else if (msg.t === 'snap') C.snap = msg.d;
+  else if (msg.t === 'handover' && msg.d) { C.snap = msg.d; (async () => { for (let i = 0; i < 12 && !C.isHost; i++) { if (await becomeHost(msg.d, true)) return; await sleep(1500); } })(); }
+  else if (msg.t === 'moved') { const c = C.conn; if (c) { setTimeout(() => { try { c.close(); } catch (e) {} if (C.conn === c) onConnLost(c); }, 200); } }
   else if (msg.t === 'fxStop') { if (window.SALON_fxStop) window.SALON_fxStop(); }
   else if (msg.t === 'closed') { clearLast(); goHome('Oda yönetici tarafından kapatıldı.'); }
   else if (msg.t === 'kicked') { clearLast(); goHome('Yönetici seni odadan çıkardı.'); }
@@ -591,7 +723,7 @@ function render() {
 
   // sıra sana gelince telefon bir kez titresin
   const myTurnNow = s.phase === 'playing' && s.turn === s.me && !(s.prefs && s.prefs.autoplay);
-  if (myTurnNow && !render._mine && navigator.vibrate) { try { navigator.vibrate(180); } catch (e) {} }
+  if (myTurnNow && !render._mine) { U.buzz([200]); U.sfx('turn'); flashTurn(); }
   render._mine = myTurnNow;
   renderBottom(s, g);
   renderScore(s, g);
@@ -614,6 +746,16 @@ function highlightTurn(s) {
     }
   }
 }
+
+// Sıra sende: titreşim olmayan telefonlarda da fark edilsin diye ekran kısa parlar
+function flashTurn() {
+  const f = document.createElement('div'); f.className = 'turn-flash';
+  f.innerHTML = '<span>🎯 Sıra sende!</span>';
+  document.body.appendChild(f); setTimeout(() => f.remove(), 1300);
+}
+function updateSoundBtn() { const b = $('#soundBtn'); if (b) b.textContent = U.soundOn() ? '🔊' : '🔇'; }
+$('#soundBtn').onclick = ev => { ev.stopPropagation(); localStorage.setItem('ms_sound', U.soundOn() ? '0' : '1'); updateSoundBtn(); if (U.soundOn()) U.sfx('card'); };
+updateSoundBtn();
 
 function renderBottom(s, g) {
   const me = s.players.find(p => p.id === s.me);
@@ -659,11 +801,12 @@ function teamsOf(s, g) {
   ids.forEach(id => t[gt ? gt[id] : (s.seats.indexOf(id) % 2)].push(id));
   return t;
 }
-function scoreRows(s, g) {
-  const sc = (s.scores && s.scores[s.gameId]) || {};
+function scoreRows(s, g, gid) {
+  const other = gid && gid !== s.gameId;
+  const sc = (s.scores && s.scores[gid || s.gameId]) || {};
   const cols = g.meta.columns, k = cols[0].k, asc = g.meta.lowWins;
   const nameOf = id => { const p = s.players.find(x => x.id === id); return p ? p.name : (sc[id] && sc[id].name) || 'Ayrıldı'; };
-  const teams = teamsOf(s, g);
+  const teams = other ? null : teamsOf(s, g);
   let rows;
   if (teams && teams.every(t => t.every(id => sc[id]))) {
     // iki eş aynı puanı alır: takım puanı = eşlerin ortalaması
@@ -680,6 +823,16 @@ function scoreRows(s, g) {
   return { rows, cols, teams: !!(teams && rows.length && rows[0].team !== undefined) };
 }
 
+// Bu odada daha önce oynanan diğer oyunların skorları
+function otherScoresHTML(s) {
+  const ids = GAME_ORDER.filter(id => id !== s.gameId && s.scores && s.scores[id] && Object.values(s.scores[id]).some(v => v.rounds));
+  return ids.map(id => {
+    const g2 = GAMES[id], { rows, cols } = scoreRows(s, g2, id), k = cols[0];
+    return `<div class="other-game"><h4>${g2.meta.icon} ${esc(g2.meta.title)} <small>(önceki oyun)</small></h4><table class="score-table"><tbody>` +
+      rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td class="nm">${r.label}</td><td><b>${r.v[k.k] ?? 0}</b> <small>${esc(k.label)}</small></td></tr>`).join('') + '</tbody></table></div>';
+  }).join('');
+}
+
 function renderScore(s, g) {
   const { rows, cols, teams } = scoreRows(s, g);
   $('#scoreTitle').textContent = '🏆 ' + g.meta.title + (teams ? ' · Eşli' : '');
@@ -688,6 +841,7 @@ function renderScore(s, g) {
       cols.map(c => `<td class="${c.type === 'marks' ? 'marks' : ''}">${c.type === 'marks' ? esc(r.v[c.k] || '') : `<b>${r.v[c.k] ?? 0}</b>`}</td>`).join('') + '</tr>').join('')
     : `<tr><td colspan="${cols.length + 2}" class="empty">Henüz el oynanmadı</td></tr>`;
   $('#scoreNote').textContent = g.meta.scoreNote || '';
+  $('#otherScores').innerHTML = otherScoresHTML(s);
 }
 
 function renderLobby(s, isHost) {
@@ -752,14 +906,15 @@ function renderEnd(s, g, isHost) {
     const { rows, cols, teams } = scoreRows(s, g);
     const k = cols[0];
     $('#endTotals').innerHTML = rows.length ? `<h4>📊 Genel skor${teams ? ' (eşli)' : ''} · ${s.round} el</h4><table class="score-table"><tbody>` +
-      rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td class="nm">${r.label}</td><td><b>${r.v[k.k] ?? 0}</b> <small>${esc(k.label)}</small></td>${cols[1] && cols[1].type !== 'marks' ? `<td>${r.v[cols[1].k] ?? 0} ${esc(cols[1].label)}</td>` : ''}</tr>`).join('') + '</tbody></table>' : '';
+      rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td class="nm">${r.label}</td><td><b>${r.v[k.k] ?? 0}</b> <small>${esc(k.label)}</small></td>${cols[1] && cols[1].type !== 'marks' ? `<td>${r.v[cols[1].k] ?? 0} ${esc(cols[1].label)}</td>` : ''}</tr>`).join('') + '</tbody></table>' + otherScoresHTML(s) : '';
   }
   $('#endList').innerHTML = (sm.rows || []).map(r => `<li class="${r.cls || ''}${r.pid === s.me ? ' me' : ''}"><span>${r.label}</span><b>${r.value}</b></li>`).join('');
   $('#endActions').innerHTML = isHost
     ? `<button class="btn primary big" id="newRoundBtn">🔄 Yeni El</button>
        <button class="btn small" id="toLobbyBtn" style="margin-top:8px">🎲 Oyun Değiştir / Bot Ekle</button>
-       <button class="btn small danger" id="endLeaveBtn" style="margin-top:8px">🚪 ${s.offline ? 'Oyundan Çık' : 'Odayı Kapat'}</button>
-       <p class="wait" style="margin-top:8px">Oda kapatılana kadar oyun devam eder.</p>`
+       <div class="switch-row"><span>Başka oyuna geç:</span>${GAME_ORDER.filter(id => id !== s.gameId).map(id => `<button class="btn small" data-switch="${id}">${GAMES[id].meta.icon} ${esc(GAMES[id].meta.title)}</button>`).join('')}</div>
+       <div class="row-btns" style="margin-top:8px"><button class="btn small" id="endLeaveBtn">🚪 ${s.offline ? 'Oyundan Çık' : 'Masadan Çık'}</button>${s.offline ? '' : '<button class="btn small danger" id="endCloseBtn">✖ Odayı Kapat</button>'}</div>
+       <p class="wait" style="margin-top:8px">${s.offline ? '' : 'Masadan çıkarsan yöneticilik sıradakine geçer. Skorlar oda açık kaldıkça saklanır.'}</p>`
     : `<p class="wait">Yöneticinin yeni eli başlatması bekleniyor...</p>
        <button class="btn small danger" id="endLeaveBtn" style="margin-top:8px">🚪 Masadan Çık</button>`;
   if (wasHidden && sm.winners && sm.winners.includes(s.me)) U.confetti({ left: innerWidth / 2 - 50, top: innerHeight / 3, width: 100, height: 10 }, 80);
@@ -988,7 +1143,13 @@ $('#shareCancel').onclick = () => $('#sharePanel').classList.add('hidden');
 function leaveRoom() {
   if (C.isHost && H && H.offline) { send({ t: 'close' }); goHome(''); return; }
   if (C.isHost) {
-    if (!confirm('Odayı kapatırsan oyun herkes için sona erer. Kapatılsın mı?')) return;
+    const succ = successorId();
+    if (succ) {
+      if (!confirm(`Masadan çıkarsan yöneticilik ${hp(succ).name} adlı oyuncuya geçer, oyun devam eder. Çıkılsın mı?`)) return;
+      handOver(succ);
+      return;
+    }
+    if (!confirm('Odada başka oyuncu yok. Çıkarsan oda kapanır. Kapatılsın mı?')) return;
     send({ t: 'close' });
     goHome('Odayı kapattın.');
   } else {
@@ -997,10 +1158,26 @@ function leaveRoom() {
     setTimeout(() => goHome(''), 150);
   }
 }
+function handOver(succ) {
+  const snap = snapshot(); snap.succ = succ;
+  try { H.conns[succ].send({ t: 'handover', d: snap }); } catch (e) {}
+  for (const id in H.conns) if (id !== succ) { try { H.conns[id].send({ t: 'moved' }); } catch (e) {} }
+  const peer = H.peer;
+  stopTimers(); clearTimeout(H.snapTimer); H = null;
+  localStorage.removeItem('ms_host');
+  killPeer(peer, 500);
+  C.isHost = false;
+  goHome('Yöneticiliği devrettin, masadan çıktın.');
+}
+function closeRoomForAll() {
+  if (!confirm('Oda herkes için kapanacak. Emin misin?')) return;
+  send({ t: 'close' }); localStorage.removeItem('ms_host');
+  goHome('Odayı kapattın.');
+}
 $('#leaveBtn').onclick = leaveRoom;
 function updateLeaveLabel() {
   const b = $('#leaveBtn'); if (!b) return;
-  b.textContent = !C.isHost ? '🚪 Masadan Çık' : (H && H.offline ? '🚪 Çık' : '🚪 Odayı Kapat');
+  b.textContent = C.isHost && H && H.offline ? '🚪 Çık' : '🚪 Masadan Çık';
 }
 // El sonu penceresi açılır açılmaz gelen (sürükle-bırakın) tıklaması bir düğmeye basmasın
 $('#endOverlay').addEventListener('click', e => { if (Date.now() - (+$('#endOverlay').dataset.shownAt || 0) < 700) { e.stopPropagation(); e.preventDefault(); } }, true);
@@ -1026,6 +1203,8 @@ document.addEventListener('click', e => {
   else if (t.closest('#newRoundBtn')) send({ t: 'start' });
   else if (t.closest('#toLobbyBtn')) send({ t: 'lobby' });
   else if (t.closest('#endLeaveBtn')) leaveRoom();
+  else if (t.closest('#endCloseBtn')) closeRoomForAll();
+  else if (t.closest('[data-switch]')) send({ t: 'switchGame', game: t.closest('[data-switch]').dataset.switch });
   else if (t.closest('#addBotBtn')) send({ t: 'addBot' });
   else if (t.closest('[data-kick]')) send({ t: 'kick', pid: t.closest('[data-kick]').dataset.kick });
   else if (t.closest('[data-sit]')) send({ t: 'sit', idx: +t.closest('[data-sit]').dataset.sit });
@@ -1036,12 +1215,12 @@ document.addEventListener('click', e => {
 
 window.addEventListener('resize', () => { if (S) render(); });
 window.addEventListener('beforeunload', e => { if (C.isHost && H && !H.offline) { e.preventDefault(); e.returnValue = ''; } });
-window.addEventListener('pagehide', () => { if (C.isHost && H) hostCloseRoom(); });
+// Not: sayfa kapanınca oda kapanmaz; 10 dk içinde yönetici döner ya da yöneticilik sıradakine geçer
 
 /* ---------- Android uygulaması / PWA ---------- */
 const APK_URL = 'https://github.com/teamofavci-boop/michaelin-salonu/releases/latest/download/michaelin-salonu.apk';
 // Kurulu Android uygulaması eskiyse güncelleme öner (oyun kodu zaten her açılışta güncel gelir)
-const APK_LATEST = 3;
+const APK_LATEST = 4;
 if (isApk()) {
   let v = 1; try { v = window.AndroidBridge.version ? +window.AndroidBridge.version() : 1; } catch (e) {}
   if (v < APK_LATEST) {
@@ -1064,17 +1243,32 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 $('#nameInput').value = localStorage.getItem('ms_name') || localStorage.getItem('pk_name') || '';
 const qCode = new URLSearchParams(location.search).get('oda');
 const last = getLast();
-if (last && (!qCode || qCode.toUpperCase() === last.code)) {
-  // az önce oynadığın masaya otomatik dön
+let hostSave = null;
+try { hostSave = JSON.parse(localStorage.getItem('ms_host') || 'null'); } catch (e) {}
+if (hostSave && (!hostSave.snap || Date.now() - hostSave.snap.t > ROOM_KEEP_MS)) { hostSave = null; localStorage.removeItem('ms_host'); }
+if (hostSave && (!qCode || qCode.toUpperCase() === hostSave.snap.code)) {
+  // yöneticiydin: odayı geri al; başkası yönetici olduysa oyuncu olarak dön
+  CID = hostSave.cid; sessionStorage.setItem('ms_cid', CID);
+  C.name = hostSave.name || $('#nameInput').value || 'Oyuncu'; C.code = hostSave.snap.code; C.isHost = false; C.closing = false;
+  $('#homeMsg').classList.add('ok'); $('#homeMsg').textContent = 'Odana geri dönülüyor...';
+  C.snap = Object.assign({}, hostSave.snap, { succ: CID });
+  (async () => {
+    if (await becomeHost(C.snap, false)) { enterGame(C.code, false); return; }
+    rejoinLoop('Odana geri dönülüyor...');
+  })();
+} else if (last && (!qCode || qCode.toUpperCase() === last.code)) {
+  // az önce oynadığın masaya otomatik dön (gerekirse 10 dk boyunca dener)
   $('#codeInput').value = last.code;
   if (!$('#nameInput').value) $('#nameInput').value = last.name || '';
   $('#homeMsg').classList.add('ok'); $('#homeMsg').textContent = 'Masana geri dönülüyor...';
-  setTimeout(() => $('#joinBtn').click(), 300);
+  useCidFor(last.code);
+  C.name = last.name || $('#nameInput').value; C.code = last.code; C.isHost = false; C.closing = false;
+  rejoinLoop('Masana geri dönülüyor...');
 } else if (qCode) {
   $('#codeInput').value = qCode.toUpperCase(); $('#homeMsg').classList.add('ok');
   if ($('#nameInput').value.trim()) { $('#homeMsg').textContent = 'Davet edildin! Odaya giriliyor...'; setTimeout(() => $('#joinBtn').click(), 300); }
   else $('#homeMsg').textContent = 'Davet edildin! Adını yazıp "Katıl"a bas.';
 }
 
-window.__ms = { get H() { return H; }, get S() { return S; } };
+window.__ms = { get H() { return H; }, get S() { return S; }, get C() { return C; } };
 })();
