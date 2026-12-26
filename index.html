@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
@@ -40,6 +40,7 @@
       <input id="codeInput" maxlength="6" placeholder="ODA KODU" autocomplete="off">
       <button id="joinBtn" class="btn">Katıl</button>
     </div>
+    <button id="scanBtn" class="btn big ghost">📷 QR okut ve katıl</button>
 
     <button id="offlineBtn" class="btn big ghost">🤖 Çevrim dışı oyna (botlarla)</button>
     <a id="apkBtn" class="btn big apk hidden" href="#" target="_blank" rel="noopener">📱 Android uygulamasını indir (APK)</a>
@@ -55,6 +56,15 @@
   </div>
 </section>
 
+<div id="scanPanel" class="overlay hidden">
+    <div class="panel qr-panel">
+      <h3>📷 QR kodu okut</h3>
+      <video id="scanVideo" class="scan-video" playsinline muted></video>
+      <p id="scanMsg" class="wait">Kamerayı odanın QR koduna tut.</p>
+      <button id="scanClose" class="btn small">Vazgeç</button>
+    </div>
+  </div>
+
 <!-- OYUN -->
 <section id="game" class="screen">
   <header class="topbar">
@@ -62,6 +72,7 @@
       <span class="label">Oda</span>
       <b id="roomCode">-----</b>
       <button id="copyLinkBtn" class="btn tiny share-trigger" title="Davet gönder">📤 Davet</button>
+      <button id="topQrBtn" class="btn tiny qr-trigger" title="QR kod göster">🔳</button>
     </div>
     <div id="gameTitle" class="round-info"></div>
     <div class="top-actions">
@@ -104,7 +115,7 @@
       <div class="lobby-head"><button id="lobbyBack" class="lobby-back" title="Odadan çık">← Çık</button><h2>Bekleme Odası</h2></div>
       <div id="lobbyCodeRow">
         <p class="sub">Oda kodu: <b id="lobbyCode" class="code-pill"></b></p>
-        <button id="lobbyShare" class="btn small share-trigger">📤 Davet bağlantısını gönder</button>
+        <div class="row-btns"><button id="lobbyShare" class="btn small share-trigger">📤 Davet gönder</button><button id="lobbyQr" class="btn small qr-trigger">🔳 QR göster</button></div>
       </div>
       <h4 class="sec">Oyun seç</h4>
       <div id="gamePicker" class="game-picker"></div>
@@ -122,6 +133,7 @@
       <div id="endHero" class="end-hero"></div>
       <h2 id="endTitle"></h2>
       <ol id="endList" class="end-list"></ol>
+      <div id="endTotals" class="end-totals"></div>
       <div id="endActions"></div>
     </div>
   </div>
@@ -130,6 +142,16 @@
   <div id="kingSlam" class="king-slam hidden"></div>
 
   <!-- PAYLAŞ -->
+  <div id="qrPanel" class="overlay hidden">
+    <div class="panel qr-panel">
+      <h3>🔳 Okut ve masaya otur</h3>
+      <div id="qrBox" class="qr-box"></div>
+      <p class="sub">Oda kodu: <b id="qrCode" class="code-pill"></b></p>
+      <p class="wait">Arkadaşın telefonunun kamerasıyla ya da uygulamadaki "📷 QR okut" ile okutsun, direkt odaya girer.</p>
+      <button id="qrClose" class="btn small">Kapat</button>
+    </div>
+  </div>
+
   <div id="sharePanel" class="overlay sheet hidden">
     <div class="panel share-panel">
       <h3>📤 Davet bağlantısını gönder</h3>
@@ -147,11 +169,12 @@
 <div id="fx"></div>
 <div id="toasts"></div>
 
-<script src="js/util.js?v=15"></script>
-<script src="js/games/papaz.js?v=15"></script>
-<script src="js/games/pisti.js?v=15"></script>
-<script src="js/games/bloom.js?v=15"></script>
-<script src="js/games/okey.js?v=15"></script>
-<script src="js/core.js?v=15"></script>
+<script src="js/util.js?v=16"></script>
+<script src="js/games/papaz.js?v=16"></script>
+<script src="js/games/pisti.js?v=16"></script>
+<script src="js/games/bloom.js?v=16"></script>
+<script src="js/games/okey.js?v=16"></script>
+<script src="js/qr.js?v=16"></script>
+<script src="js/core.js?v=16"></script>
 </body>
 </html>

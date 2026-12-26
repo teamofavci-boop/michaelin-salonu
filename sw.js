@@ -1,7 +1,7 @@
 /* Michael'ın Salonu – çevrim dışı önbellek (önce önbellek, arkada güncelle) */
-const CACHE = 'ms-v15';
-const SHELL = ['./', 'index.html', 'style.css?v=15', 'js/util.js?v=15', 'js/core.js?v=15',
-  'js/games/papaz.js?v=15', 'js/games/pisti.js?v=15', 'js/games/bloom.js?v=15', 'js/games/okey.js?v=15',
+const CACHE = 'ms-v16';
+const SHELL = ['./', 'index.html', 'style.css?v=16', 'js/util.js?v=16', 'js/qr.js?v=16', 'js/core.js?v=16',
+  'js/games/papaz.js?v=16', 'js/games/pisti.js?v=16', 'js/games/bloom.js?v=16', 'js/games/okey.js?v=16',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
   'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
 self.addEventListener('install', e => {
@@ -14,6 +14,7 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  if (req.headers.has('range') || url.pathname.endsWith('.mp3')) return;   // ses dosyası: doğrudan ağdan
   if (url.origin !== location.origin && !url.href.startsWith('https://unpkg.com/peerjs')) return;
   // Sayfa: önce ağ (güncel sürüm), olmazsa önbellek
   if (req.mode === 'navigate') {

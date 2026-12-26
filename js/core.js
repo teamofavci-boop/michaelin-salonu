@@ -20,6 +20,20 @@ const GAME_ORDER = ['papaz', 'okey', 'pisti', 'bloom'];
 
 let CID = sessionStorage.getItem('ms_cid');
 if (!CID) { CID = rid(12); sessionStorage.setItem('ms_cid', CID); }
+// Son oda birkaç dakika hatırlanır: uygulama kapanıp açılınca aynı oyuncu olarak masaya dönülür
+const REJOIN_MS = 15 * 60 * 1000;
+function getLast() { try { const l = JSON.parse(localStorage.getItem('ms_last') || 'null'); return l && Date.now() - l.t < REJOIN_MS ? l : null; } catch (e) { return null; } }
+function saveLast() { if (C.code && C.code !== 'OFFLINE' && !C.isHost) localStorage.setItem('ms_last', JSON.stringify({ cid: CID, code: C.code, name: C.name, t: Date.now() })); }
+function clearLast() { localStorage.removeItem('ms_last'); }
+function useCidFor(code) { const l = getLast(); if (l && l.code === code && l.cid) { CID = l.cid; sessionStorage.setItem('ms_cid', CID); } }
+setInterval(() => { if (C.code && !C.closing) saveLast(); }, 20000);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { saveLast(); return; }
+  // geri gelince bağlantı kopmuşsa hemen yeniden bağlan
+  if (!C.isHost && C.code && !C.closing && C.conn && !C.conn.open && !C.reconnecting) onConnLost(C.conn);
+});
+const GRACE_MS = 15 * 60 * 1000;           // kopan oyuncunun koltuğu bu süre ayrılır (bot onun yerine oynar)
+const isActive = p => p.connected || p.bot || (p.awayAt && Date.now() - p.awayAt < GRACE_MS);
 
 const isApk = () => !!window.AndroidBridge;
 const isAndroid = /android/i.test(navigator.userAgent);
@@ -79,8 +93,10 @@ function hostHello(conn, msg) {
   if (!cid) return;
   let p = hp(cid);
   if (p) {
-    p.connected = true;
-    if (H.conns[cid] && H.conns[cid] !== conn) { try { H.conns[cid].close(); } catch (e) {} }
+    p.connected = true; p.awayAt = 0; p.left = false;
+    const old = H.conns[cid];
+    H.conns[cid] = conn; conn.pid = cid;                       // önce yenisini kaydet: eskisinin kapanışı oyuncuyu düşürmesin
+    if (old && old !== conn) { try { old.close(); } catch (e) {} }
   } else {
     if (H.players.filter(x => x.connected || x.bot).length >= MAX_ROOM) {
       conn.send({ t: 'error', msg: 'Oda dolu (en fazla ' + MAX_ROOM + ' oyuncu). Yönetici bir botu çıkarabilir.' });
@@ -112,7 +128,7 @@ function hostOnClose(conn) {
   if (!p) return;
   const inGame = H.G && H.G.order && H.G.order.includes(pid);
   if (!inGame && !hasScore(pid)) H.players = H.players.filter(x => x.id !== pid);
-  else p.connected = false;
+  else { p.connected = false; p.awayAt = p.left ? 0 : Date.now(); }
   pushEvent({ type: 'leave', pid, name: p.name });
   H.turnKey = null;
   afterChange();
@@ -134,6 +150,8 @@ function makeCtx() {
     prefs: pid => (H.prefs[pid] = H.prefs[pid] || { auto: true, autoplay: false }),
     ev: pushEvent,
     end: summary => endRound(summary),
+    // özel an (ör. pişti müziği): oyun bir süre bekler, yapan "Geç" diyebilir
+    hold: (ms, pid, musicMs) => { const t = H.music !== false && musicMs ? musicMs : ms; H.fx = { pid, until: Date.now() + t }; H.turnKey = null; },
     round: H.round,
     // Eşli oyun: karşılıklı koltuklar (1-3 = A, 2-4 = B)
     teams: order => (H.teams[H.gameId] && order.length === 4 && mod().meta.teams) ? Object.fromEntries(order.map(id => [id, Math.max(0, H.seats.indexOf(id)) % 2])) : null,
@@ -180,6 +198,7 @@ function hostHandle(pid, msg) {
     }
     case 'act':
       if (H.phase !== 'playing' || !H.G || !msg.a) return;
+      if (H.fx && Date.now() < H.fx.until) return;
       if (mod().action(makeCtx(), H.G, pid, msg.a)) afterChange();
       break;
     case 'emoji': {
@@ -209,6 +228,11 @@ function hostHandle(pid, msg) {
       break;
     }
     case 'close': if (isHost) hostCloseRoom(); break;
+    case 'bye': p.left = true; p.awayAt = 0; break;
+    case 'music': if (isHost) { H.music = !!msg.on; afterChange(); } break;
+    case 'skipFx':
+      if (H.fx && (pid === H.fx.pid || isHost)) { H.fx = null; hostSendAll({ t: 'fxStop' }); H.turnKey = null; afterChange(); }
+      break;
     case 'sit': {
       if (H.phase === 'playing') return;
       const idx = msg.idx | 0; if (idx < 0 || idx > 3) return;
@@ -249,13 +273,13 @@ function newBot(force) {
 }
 
 function cleanSeats() {
-  H.seats = H.seats.map(id => { const p = id && hp(id); return p && (p.connected || p.bot) ? id : null; });
+  H.seats = H.seats.map(id => { const p = id && hp(id); return p && isActive(p) ? id : null; });
 }
 
 // Koltuklu oyunlar (Okey, Pişti): oturulan koltuk sırasına göre; boşlara oturmayanlar, gerekirse bot
 function seatOrder(m) {
   cleanSeats();
-  const avail = H.players.filter(p => p.connected || p.bot);
+  const avail = H.players.filter(isActive);
   const unseated = [...avail.filter(p => !p.bot), ...avail.filter(p => p.bot)].filter(p => !H.seats.includes(p.id));
   const teamsOn = H.teams[H.gameId] && m.teams;
   const want = (m.fill || teamsOn) ? 4 : Math.min(4, avail.length);
@@ -270,7 +294,7 @@ function seatOrder(m) {
 
 function seatedPlayers(m) {
   if (m.seats) return seatOrder(m);
-  const avail = H.players.filter(p => p.connected || p.bot);
+  const avail = H.players.filter(isActive);
   const humans = avail.filter(p => !p.bot), bots = avail.filter(p => p.bot);
   let chosen = [...humans, ...bots].slice(0, m.max);
   // Eksik koltuklara bot (ör. Okey 4 kişi)
@@ -297,7 +321,7 @@ function startRound() {
   // Oyuncu sırası her elde bir kaydırılır (başlayan değişsin)
   const shift = (H.round - 1) % order.length;
   const rotated = [...order.slice(shift), ...order.slice(0, shift)];
-  H.summary = null;
+  H.summary = null; H.fx = null;
   H.phase = 'playing';
   H.G = m.start(makeCtx(), rotated, order);
   H.turnKey = null;
@@ -340,7 +364,11 @@ function afterChange() {
     if (key !== H.turnKey) {
       clearTimeout(H.timer); clearTimeout(H.botTimer); H.deadline = 0;
       H.turnKey = key;
-      if (pid) {
+      const wait = H.fx ? Math.max(0, H.fx.until - Date.now()) : 0;
+      if (wait > 0) {
+        H.botTimer = setTimeout(() => { if (H) { H.fx = null; H.turnKey = null; afterChange(); } }, wait);
+      } else if (pid) {
+        H.fx = null;
         const p = hp(pid);
         const auto = !p || p.bot || !p.connected || makeCtx().prefs(pid).autoplay;
         if (auto) {
@@ -380,7 +408,8 @@ function viewFor(pid) {
   const turn = H.phase === 'playing' && H.G ? m.turn(H.G) : null;
   return {
     code: H.code, offline: H.offline, me: pid, hostId: H.me, phase: H.phase, gameId: H.gameId, round: H.round,
-    players: H.players.map(p => ({ id: p.id, name: p.name, connected: p.connected, bot: p.bot })),
+    players: H.players.map(p => ({ id: p.id, name: p.name, connected: p.connected, bot: p.bot, away: !p.connected && !p.bot && isActive(p) })),
+    music: H.music !== false,
     prefs: ctx.prefs(pid),
     scores: H.scores,
     summary: H.summary,
@@ -451,14 +480,19 @@ function clientJoin(code, name) {
 }
 
 async function onConnLost(conn) {
-  if (C.closing || C.conn !== conn) return;
+  if (C.closing || C.conn !== conn || C.reconnecting) return;
+  C.reconnecting = true;
   toast('Bağlantı koptu, yeniden bağlanılıyor...');
-  for (let i = 0; i < 4; i++) {
-    await sleep(2000);
-    if (C.closing) return;
-    try { await clientJoin(C.code, C.name); toast('Yeniden bağlandın ✔'); return; } catch (e) {}
+  for (let i = 0; i < 10; i++) {
+    await sleep(i ? 2500 : 800);
+    while (document.hidden && !C.closing) await sleep(1000);     // arka plandayken deneme harcama
+    if (C.closing) { C.reconnecting = false; return; }
+    if (i > 2) { try { C.peer && C.peer.destroy(); } catch (e) {} C.peer = null; }
+    try { await clientJoin(C.code, C.name); C.reconnecting = false; toast('Yeniden bağlandın ✔'); return; } catch (e) {}
   }
-  goHome('Odaya bağlantı kurulamadı. Oda kapanmış olabilir.');
+  C.reconnecting = false;
+  goHome('Odaya bağlantı kurulamadı. Oda kapanmış olabilir. Yeniden denemek için "Katıl"a bas.');
+  if (getLast()) $('#codeInput').value = getLast().code;
 }
 
 function clientReceive(msg) {
@@ -467,8 +501,9 @@ function clientReceive(msg) {
     queue = queue.then(() => applyState(msg.s)).catch(e => console.error(e)).finally(() => pending--);
   } else if (msg.t === 'emoji') showEmoji(msg.pid, msg.e);
   else if (msg.t === 'team' && TEAM_MSGS[msg.game] && TEAM_MSGS[msg.game][msg.i]) showEmoji(msg.pid, TEAM_MSGS[msg.game][msg.i], true);
-  else if (msg.t === 'closed') goHome('Oda yönetici tarafından kapatıldı.');
-  else if (msg.t === 'kicked') goHome('Yönetici seni odadan çıkardı.');
+  else if (msg.t === 'fxStop') { if (window.SALON_fxStop) window.SALON_fxStop(); }
+  else if (msg.t === 'closed') { clearLast(); goHome('Oda yönetici tarafından kapatıldı.'); }
+  else if (msg.t === 'kicked') { clearLast(); goHome('Yönetici seni odadan çıkardı.'); }
   else if (msg.t === 'error') goHome(msg.msg);
 }
 
@@ -554,6 +589,10 @@ function render() {
   if (s.game) { g.client.render(s, api); highlightTurn(s); }
   else { $('#gameArea').innerHTML = `<div class="idle-table"><div class="felt"></div><div class="idle-text">${g.meta.icon}<br>${esc(g.meta.title)}</div></div>`; $('#controls').innerHTML = ''; }
 
+  // sıra sana gelince telefon bir kez titresin
+  const myTurnNow = s.phase === 'playing' && s.turn === s.me && !(s.prefs && s.prefs.autoplay);
+  if (myTurnNow && !render._mine && navigator.vibrate) { try { navigator.vibrate(180); } catch (e) {} }
+  render._mine = myTurnNow;
   renderBottom(s, g);
   renderScore(s, g);
   renderLobby(s, isHost);
@@ -610,21 +649,44 @@ function renderBottom(s, g) {
   $('#status').innerHTML = st;
 }
 
-function renderScore(s, g) {
+// Eşli oyunda takımlar: koltuk 1-3 = A, 2-4 = B
+function teamsOf(s, g) {
+  if (!s.teams || !g.meta.teams) return null;
+  const gt = s.game && s.game.team;
+  const ids = gt ? Object.keys(gt) : (s.seats || []).filter(Boolean);
+  if (ids.length !== 4) return null;
+  const t = [[], []];
+  ids.forEach(id => t[gt ? gt[id] : (s.seats.indexOf(id) % 2)].push(id));
+  return t;
+}
+function scoreRows(s, g) {
   const sc = (s.scores && s.scores[s.gameId]) || {};
-  const cols = g.meta.columns;
-  $('#scoreTitle').textContent = '🏆 ' + g.meta.title;
-  $('#scoreHead').innerHTML = '<th>#</th><th>Oyuncu</th>' + cols.map(c => `<th title="${esc(c.title || c.label)}">${esc(c.label)}</th>`).join('');
-  const ids = Object.keys(sc).filter(id => s.players.some(p => p.id === id) || sc[id].rounds);
-  const sortKey = cols[0].k;
-  const asc = g.meta.lowWins;
-  ids.sort((a, b) => asc ? sc[a][sortKey] - sc[b][sortKey] : sc[b][sortKey] - sc[a][sortKey]);
-  $('#scoreBody').innerHTML = ids.length ? ids.map((id, i) => {
-    const p = s.players.find(x => x.id === id);
-    const nm = p ? p.name : (sc[id].name || 'Ayrıldı');
-    return `<tr class="${id === s.me ? 'me' : ''}"><td>${i + 1}</td><td class="nm">${esc(nm)}${p && !p.connected && !p.bot ? ' 📴' : ''}</td>` +
-      cols.map(c => `<td class="${c.type === 'marks' ? 'marks' : ''}">${c.type === 'marks' ? esc(sc[id][c.k] || '') : `<b>${sc[id][c.k] ?? 0}</b>`}</td>`).join('') + '</tr>';
-  }).join('') : `<tr><td colspan="${cols.length + 2}" class="empty">Henüz el oynanmadı</td></tr>`;
+  const cols = g.meta.columns, k = cols[0].k, asc = g.meta.lowWins;
+  const nameOf = id => { const p = s.players.find(x => x.id === id); return p ? p.name : (sc[id] && sc[id].name) || 'Ayrıldı'; };
+  const teams = teamsOf(s, g);
+  let rows;
+  if (teams && teams.every(t => t.every(id => sc[id]))) {
+    // iki eş aynı puanı alır: takım puanı = eşlerin ortalaması
+    rows = teams.map((t, i) => {
+      const v = {}; cols.forEach(c => { if (c.type !== 'marks') v[c.k] = Math.round(t.reduce((a, id) => a + (+sc[id][c.k] || 0), 0) / t.length); });
+      if (cols.some(c => c.k === 'pisti')) v.pisti = t.reduce((a, id) => a + (+sc[id].pisti || 0), 0);
+      return { team: i, me: t.includes(s.me), label: (i ? '🔴 B takımı' : '🔵 A takımı') + ' <small>(' + t.map(id => esc(nameOf(id))).join(' & ') + ')</small>', v };
+    });
+  } else {
+    const ids = Object.keys(sc).filter(id => s.players.some(p => p.id === id) || sc[id].rounds);
+    rows = ids.map(id => { const p = s.players.find(x => x.id === id); return { id, me: id === s.me, label: esc(nameOf(id)) + (p && !p.connected && !p.bot ? ' 📴' : ''), v: sc[id] }; });
+  }
+  rows.sort((a, b) => asc ? (a.v[k] || 0) - (b.v[k] || 0) : (b.v[k] || 0) - (a.v[k] || 0));
+  return { rows, cols, teams: !!(teams && rows.length && rows[0].team !== undefined) };
+}
+
+function renderScore(s, g) {
+  const { rows, cols, teams } = scoreRows(s, g);
+  $('#scoreTitle').textContent = '🏆 ' + g.meta.title + (teams ? ' · Eşli' : '');
+  $('#scoreHead').innerHTML = '<th>#</th><th>' + (teams ? 'Takım' : 'Oyuncu') + '</th>' + cols.map(c => `<th title="${esc(c.title || c.label)}">${esc(c.label)}</th>`).join('');
+  $('#scoreBody').innerHTML = rows.length ? rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td class="nm">${r.label}</td>` +
+      cols.map(c => `<td class="${c.type === 'marks' ? 'marks' : ''}">${c.type === 'marks' ? esc(r.v[c.k] || '') : `<b>${r.v[c.k] ?? 0}</b>`}</td>`).join('') + '</tr>').join('')
+    : `<tr><td colspan="${cols.length + 2}" class="empty">Henüz el oynanmadı</td></tr>`;
   $('#scoreNote').textContent = g.meta.scoreNote || '';
 }
 
@@ -641,7 +703,7 @@ function renderLobby(s, isHost) {
       <span class="gt-icon">${m.icon}</span><span class="gt-name">${esc(m.title)}</span><span class="gt-sub">${m.min === m.max ? m.max : m.min + '-' + m.max} kişi</span></button>`;
   }).join('');
   $('#gameDesc').textContent = g.meta.desc;
-  const list = s.players.filter(p => p.connected || p.bot);
+  const list = s.players.filter(p => p.connected || p.bot || p.away);
   const m0 = g.meta;
   $('#seatPicker').classList.toggle('hidden', !m0.seats);
   if (m0.seats) {
@@ -657,8 +719,9 @@ function renderLobby(s, isHost) {
       }).join('') + '</div>' +
       (m0.teams ? `<label class="toggle team-toggle ${isHost ? '' : 'disabled'}"><input type="checkbox" id="teamsToggle" ${s.teams ? 'checked' : ''} ${isHost ? '' : 'disabled'}><span class="slider"></span><span class="toggle-label">👥 Eşli (takımlı) oyna – karşılıklı oturanlar takım</span></label>` : '');
   }
+  if (s.gameId === 'pisti') $('#seatPicker').insertAdjacentHTML('beforeend', `<label class="toggle team-toggle ${isHost ? '' : 'disabled'}"><input type="checkbox" id="musicToggle" ${s.music ? 'checked' : ''} ${isHost ? '' : 'disabled'}><span class="slider"></span><span class="toggle-label">🎵 Pişti olunca müzik çalsın</span></label>`);
   $('#lobbyList').innerHTML = list.map(p => `
-    <li>${api.avatar(p.id, s)}<span class="nm">${esc(p.name)}${p.id === s.me ? ' (sen)' : ''}</span>
+    <li>${api.avatar(p.id, s)}<span class="nm">${esc(p.name)}${p.id === s.me ? ' (sen)' : ''}${p.away ? ' 📴 <small>(dönmesi bekleniyor)</small>' : ''}</span>
     ${p.id === s.hostId ? '<span class="role">👑 Yönetici</span>' : p.bot ? '<span class="role">Bot</span>' : ''}
     ${isHost && p.id !== s.me ? `<button class="kick" data-kick="${p.id}" title="Çıkar">✕</button>` : ''}</li>`).join('');
   const n = list.length, m = g.meta;
@@ -685,6 +748,12 @@ function renderEnd(s, g, isHost) {
   const sm = s.summary;
   $('#endTitle').innerHTML = sm.titleFor ? (sm.titleFor[s.me] || sm.title) : sm.title;
   $('#endHero').innerHTML = sm.hero || '';
+  {
+    const { rows, cols, teams } = scoreRows(s, g);
+    const k = cols[0];
+    $('#endTotals').innerHTML = rows.length ? `<h4>📊 Genel skor${teams ? ' (eşli)' : ''} · ${s.round} el</h4><table class="score-table"><tbody>` +
+      rows.map((r, i) => `<tr class="${r.me ? 'me' : ''}"><td>${i + 1}</td><td class="nm">${r.label}</td><td><b>${r.v[k.k] ?? 0}</b> <small>${esc(k.label)}</small></td>${cols[1] && cols[1].type !== 'marks' ? `<td>${r.v[cols[1].k] ?? 0} ${esc(cols[1].label)}</td>` : ''}</tr>`).join('') + '</tbody></table>' : '';
+  }
   $('#endList').innerHTML = (sm.rows || []).map(r => `<li class="${r.cls || ''}${r.pid === s.me ? ' me' : ''}"><span>${r.label}</span><b>${r.value}</b></li>`).join('');
   $('#endActions').innerHTML = isHost
     ? `<button class="btn primary big" id="newRoundBtn">🔄 Yeni El</button>
@@ -771,6 +840,54 @@ document.addEventListener('click', ev => {
 
 /* ---------- DAVET / PAYLAŞ ---------- */
 function inviteLink() { return location.origin + location.pathname + '?oda=' + (S ? S.code : C.code); }
+/* ---------- QR ---------- */
+function showQr() {
+  const code = S ? S.code : C.code;
+  $('#qrBox').innerHTML = window.QR ? QR.svg(inviteLink(), 240) : '';
+  $('#qrCode').textContent = code;
+  $('#qrPanel').classList.remove('hidden');
+}
+$('#lobbyQr').onclick = ev => { ev.stopPropagation(); showQr(); };
+$('#topQrBtn').onclick = ev => { ev.stopPropagation(); showQr(); };
+$('#qrClose').onclick = () => $('#qrPanel').classList.add('hidden');
+$('#qrPanel').addEventListener('click', e => { if (e.target.id === 'qrPanel') $('#qrPanel').classList.add('hidden'); });
+
+let scanStream = null, scanOn = false;
+function stopScan() {
+  scanOn = false;
+  if (scanStream) { scanStream.getTracks().forEach(t => t.stop()); scanStream = null; }
+  $('#scanPanel').classList.add('hidden');
+}
+async function startScan() {
+  if (!getName()) return;
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices) {
+    $('#homeMsg').textContent = 'Bu cihazda uygulama içinden QR okunamıyor. Telefonunun kamerasını QR koda tut, açılan bağlantıyla direkt odaya girersin.';
+    return;
+  }
+  $('#scanPanel').classList.remove('hidden'); $('#scanMsg').textContent = 'Kamerayı odanın QR koduna tut.';
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+  } catch (e) { $('#scanMsg').textContent = 'Kameraya izin verilmedi. Telefonunun kamerasıyla da okutabilirsin.'; return; }
+  const v = $('#scanVideo'); v.srcObject = scanStream; await v.play().catch(() => {});
+  const det = new BarcodeDetector({ formats: ['qr_code'] });
+  scanOn = true;
+  while (scanOn) {
+    try {
+      const codes = await det.detect(v);
+      const raw = codes[0] && codes[0].rawValue;
+      if (raw) {
+        let code = null;
+        try { code = new URL(raw).searchParams.get('oda'); } catch (e) { if (/^[A-Z0-9]{4,6}$/i.test(raw)) code = raw; }
+        if (code) { stopScan(); $('#codeInput').value = code.toUpperCase(); $('#joinBtn').click(); return; }
+        $('#scanMsg').textContent = 'Bu bir oda QR kodu değil.';
+      }
+    } catch (e) {}
+    await sleep(250);
+  }
+}
+$('#scanBtn').onclick = startScan;
+$('#scanClose').onclick = stopScan;
+
 async function shareInvite() {
   const link = inviteLink();
   const text = `${APP_NAME}'na gel, birlikte oynayalım! 🃏 Oda kodu: ${S ? S.code : C.code}`;
@@ -847,8 +964,10 @@ $('#joinBtn').onclick = async () => {
   if (typeof Peer === 'undefined') { $('#homeMsg').textContent = 'Bağlantı kurulamadı. İnternetini kontrol et.'; return; }
   setBusy(true); $('#homeMsg').textContent = 'Odaya bağlanılıyor...';
   C.closing = false; C.name = name; C.code = code; C.isHost = false;
+  useCidFor(code);
   try {
     await clientJoin(code, name);
+    saveLast();
     $('#homeMsg').textContent = '';
     enterGame(code, false);
   } catch (e) {
@@ -874,7 +993,8 @@ function leaveRoom() {
     goHome('Odayı kapattın.');
   } else {
     if (!confirm('Odadan çıkmak istiyor musun?')) return;
-    goHome('');
+    send({ t: 'bye' }); clearLast();
+    setTimeout(() => goHome(''), 150);
   }
 }
 $('#leaveBtn').onclick = leaveRoom;
@@ -894,7 +1014,10 @@ window.addEventListener('popstate', () => {
   }
 });
 
-document.addEventListener('change', e => { if (e.target.id === 'teamsToggle') send({ t: 'teams', on: e.target.checked }); });
+document.addEventListener('change', e => {
+  if (e.target.id === 'teamsToggle') send({ t: 'teams', on: e.target.checked });
+  if (e.target.id === 'musicToggle') send({ t: 'music', on: e.target.checked });
+});
 $('#autoplayToggle').onchange = e => send({ t: 'pref', k: 'autoplay', v: e.target.checked });
 
 document.addEventListener('click', e => {
@@ -918,7 +1041,7 @@ window.addEventListener('pagehide', () => { if (C.isHost && H) hostCloseRoom(); 
 /* ---------- Android uygulaması / PWA ---------- */
 const APK_URL = 'https://github.com/teamofavci-boop/michaelin-salonu/releases/latest/download/michaelin-salonu.apk';
 // Kurulu Android uygulaması eskiyse güncelleme öner (oyun kodu zaten her açılışta güncel gelir)
-const APK_LATEST = 2;
+const APK_LATEST = 3;
 if (isApk()) {
   let v = 1; try { v = window.AndroidBridge.version ? +window.AndroidBridge.version() : 1; } catch (e) {}
   if (v < APK_LATEST) {
@@ -940,7 +1063,18 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
 // Başlangıç
 $('#nameInput').value = localStorage.getItem('ms_name') || localStorage.getItem('pk_name') || '';
 const qCode = new URLSearchParams(location.search).get('oda');
-if (qCode) { $('#codeInput').value = qCode.toUpperCase(); $('#homeMsg').classList.add('ok'); $('#homeMsg').textContent = 'Davet edildin! Adını yazıp "Katıl"a bas.'; }
+const last = getLast();
+if (last && (!qCode || qCode.toUpperCase() === last.code)) {
+  // az önce oynadığın masaya otomatik dön
+  $('#codeInput').value = last.code;
+  if (!$('#nameInput').value) $('#nameInput').value = last.name || '';
+  $('#homeMsg').classList.add('ok'); $('#homeMsg').textContent = 'Masana geri dönülüyor...';
+  setTimeout(() => $('#joinBtn').click(), 300);
+} else if (qCode) {
+  $('#codeInput').value = qCode.toUpperCase(); $('#homeMsg').classList.add('ok');
+  if ($('#nameInput').value.trim()) { $('#homeMsg').textContent = 'Davet edildin! Odaya giriliyor...'; setTimeout(() => $('#joinBtn').click(), 300); }
+  else $('#homeMsg').textContent = 'Davet edildin! Adını yazıp "Katıl"a bas.';
+}
 
 window.__ms = { get H() { return H; }, get S() { return S; } };
 })();

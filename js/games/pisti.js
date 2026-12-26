@@ -39,7 +39,7 @@ function play(ctx, G, pid, card) {
     if (G.table.length === 1 && r === rankOf(top)) pts = r === 'J' ? 20 : 10;
     const taken = [...G.table, card];
     G.captured[pid].push(...taken);
-    if (pts) { G.pisti[pid] += pts; G.pistiN[pid]++; }
+    if (pts) { G.pisti[pid] += pts; G.pistiN[pid]++; if (ctx.hold) ctx.hold(2800, pid, 9200); }
     G.table = []; G.closed = 0; G.lastTaker = pid;
     ctx.ev({ type: 'play', pid, card, capture: true, pisti: pts, n: taken.length, top });
   } else {
@@ -196,7 +196,7 @@ async function animate(events, s, prev, api) {
       await U.fly(from, U.rect($('#psPile')), cardHTML(e.card), { duration: 450, rotate: 6, flip: e.pid !== s.me });
       if (e.capture) {
         $('#psPile').insertAdjacentHTML('beforeend', cardHTML(e.card, 'style="transform:translate(10px,-4px)"'));
-        if (e.pisti) await pistiSlam(e.top, e.card, e.pisti, api.name(e.pid, s), e.pid === s.me);
+        if (e.pisti) await pistiSlam(e.top, e.card, e.pisti, api.name(e.pid, s), e.pid === s.me, s.music !== false);
         else await U.sleep(250);
         const pileR = U.rect($('#psPile'));
         $('#psPile').innerHTML = '';
@@ -219,8 +219,19 @@ async function animate(events, s, prev, api) {
   }
 }
 
-// Pişti: iki kart dönerek ekrana çarpar
-async function pistiSlam(top, card, pts, who, mine) {
+// Pişti müziği (8 sn). İlk dokunuşta yüklenir ki telefon çalmaya izin versin.
+const pistiAudio = typeof Audio !== 'undefined' ? new Audio('assets/pisti.mp3') : null;
+if (pistiAudio) {
+  pistiAudio.preload = 'auto';
+  const unlock = () => { pistiAudio.load(); document.removeEventListener('pointerdown', unlock); };
+  document.addEventListener('pointerdown', unlock);
+}
+let fxStop = null;
+window.SALON_fxStop = () => { if (fxStop) fxStop(); };
+
+// Pişti: iki kart dönerek ekrana çarpar; müzik açıksa 8 sn çalar, yapan "Geç" diyebilir
+async function pistiSlam(top, card, pts, who, mine, music) {
+  window.SALON_holdEnd(true);
   const box = $('#kingSlam');
   box.classList.add('pisti-slam');
   box.innerHTML = `<div class="ps-slam-cards">
@@ -228,13 +239,27 @@ async function pistiSlam(top, card, pts, who, mine) {
       <div class="slam-card c2">${U.cardHTML(card, '', 'slam')}</div>
     </div>
     <div class="slam-text">${pts === 20 ? 'VALE PİŞTİ!' : 'PİŞTİ!'} <span class="pts">+${pts}</span></div>
-    <div class="slam-who">${mine ? '🎉 Sen yaptın!' : esc(who)}</div>`;
+    <div class="slam-who">${mine ? '🎉 Sen yaptın!' : esc(who)}</div>
+    ${music ? `<div class="slam-music">🎵${mine ? ' <button class="btn primary" id="fxSkip">⏭ Geç</button>' : ''}</div>` : ''}`;
   box.classList.remove('hidden');
   if (navigator.vibrate) { try { navigator.vibrate([60, 40, 120]); } catch (e) {} }
   setTimeout(() => document.body.classList.add('shake'), 1000);
   setTimeout(() => document.body.classList.remove('shake'), 1550);
-  await U.sleep(2300);
+  let playing = false;
+  if (music && pistiAudio) {
+    try { pistiAudio.currentTime = 0; await pistiAudio.play(); playing = true; } catch (e) { playing = false; }
+  }
+  await new Promise(res => {
+    let done = false;
+    const finish = () => { if (done) return; done = true; fxStop = null; if (pistiAudio) { pistiAudio.pause(); } res(); };
+    fxStop = finish;
+    const sk = $('#fxSkip');
+    if (sk) sk.onclick = e => { e.stopPropagation(); SALON.send({ t: 'skipFx' }); finish(); };
+    setTimeout(finish, music ? 8600 : 2300);
+    if (playing) pistiAudio.onended = finish;
+  });
   box.classList.add('hidden'); box.classList.remove('pisti-slam'); box.innerHTML = '';
+  window.SALON_holdEnd(false);
 }
 
 GAMES.pisti = {
