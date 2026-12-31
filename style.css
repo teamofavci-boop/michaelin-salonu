@@ -822,3 +822,6 @@ body.ok-drag-draw .rack { outline: 3px dashed rgba(244,197,66,.7); outline-offse
 #home .snow { position: fixed; }
 .home-card { position: relative; z-index: 1; }
 @media (max-width: 520px) { .tb-pool { grid-template-columns: 1fr 1fr; gap: 6px; } .tb-card.pick .tb-cell { font-size: .6rem; border-radius: 3px; } .tb-card.pick .tb-row, .tb-card.pick .tb-grid { gap: 1px; } .tb-card.pick .tb-card-head { font-size: .72rem; padding: 2px 5px; } }
+.tb-voice-row { margin-bottom: 6px; }
+.tb-voice { padding: 5px 10px !important; font-size: .8rem !important; }
+.tb-voice.on { border-color: #ffd76a !important; background: rgba(255,215,106,.18) !important; }

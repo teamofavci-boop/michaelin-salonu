@@ -92,6 +92,29 @@ function ac() {
   return actx;
 }
 document.addEventListener('pointerdown', () => { ac(); }, { capture: true });
+/* ---------- Sesli okuma (Tombala sayıları) ---------- */
+U.voiceOn = () => localStorage.getItem('ms_voice') !== '0';
+let voiceUnlocked = false;
+function trVoice() { try { return speechSynthesis.getVoices().find(v => /^tr/i.test(v.lang)); } catch (e) { return null; } }
+if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => trVoice(); } catch (e) {} }
+// iPhone/Chrome: konuşma ilk dokunuşta açılır (sessiz bir cümle ile)
+document.addEventListener('pointerdown', () => {
+  if (voiceUnlocked || !window.speechSynthesis || window.AndroidBridge) return;
+  voiceUnlocked = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'tr-TR'; speechSynthesis.speak(u); } catch (e) {}
+}, { capture: true });
+U.say = text => {
+  if (!U.voiceOn() || document.hidden) return;
+  try { if (window.AndroidBridge && window.AndroidBridge.speak && window.AndroidBridge.speak(String(text))) return; } catch (e) {}
+  try {
+    if (!window.speechSynthesis) return;
+    const u = new SpeechSynthesisUtterance(String(text));
+    u.lang = 'tr-TR'; u.rate = 0.95; u.volume = 1;
+    const v = trVoice(); if (v) u.voice = v;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch (e) {}
+};
+U.canSay = () => !!((window.AndroidBridge && window.AndroidBridge.speak) || window.speechSynthesis);
 // kind: 'card' (kart atma), 'deal' (dağıtma, daha hafif), 'turn' (sıra sende)
 U.sfx = kind => {
   if (!U.soundOn() || document.hidden) return;

@@ -9,6 +9,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
+import android.speech.tts.TextToSpeech;
+import java.util.Locale;
 import android.os.Vibrator;
 import android.view.Window;
 import android.Manifest;
@@ -26,6 +28,8 @@ public class MainActivity extends Activity {
     static final String HOME = "https://teamofavci-boop.github.io/michaelin-salonu/";
     private WebView web;
     private PermissionRequest pendingCam;
+    private TextToSpeech tts;
+    private volatile boolean ttsReady = false;
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     @Override
@@ -47,6 +51,15 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setUserAgentString(s.getUserAgentString() + " MichaelinSalonuApp");
 
+        // Tombala sayılarını sesli okumak için telefonun kendi konuşma motoru (WebView'de speechSynthesis yok)
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                int r = tts.setLanguage(new Locale("tr", "TR"));
+                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) tts.setLanguage(Locale.getDefault());
+                tts.setSpeechRate(0.95f);
+                ttsReady = true;
+            }
+        });
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
         web.setWebChromeClient(new WebChromeClient() {
             // QR okutmak için kamera: önce Android izni, sonra sayfaya ver
@@ -122,6 +135,12 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onDestroy() {
+        if (tts != null) { tts.stop(); tts.shutdown(); }
+        super.onDestroy();
+    }
+
+    @Override
     public void onBackPressed() {
         if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
@@ -146,6 +165,14 @@ public class MainActivity extends Activity {
                 if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createOneShot(d, VibrationEffect.DEFAULT_AMPLITUDE));
                 else v.vibrate(d);
             } catch (Exception e) { }
+        }
+
+        /** Metni sesli oku (Tombala sayıları). */
+        @JavascriptInterface
+        public boolean speak(String text) {
+            if (tts == null || !ttsReady) return false;
+            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "ms");
+            return true;
         }
 
         @JavascriptInterface

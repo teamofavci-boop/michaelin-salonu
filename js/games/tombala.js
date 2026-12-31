@@ -246,14 +246,8 @@ function view(ctx, G, pid) {
 const ONES = ['', 'bir', 'iki', 'üç', 'dört', 'beş', 'altı', 'yedi', 'sekiz', 'dokuz'];
 const TENS = ['', 'on', 'yirmi', 'otuz', 'kırk', 'elli', 'altmış', 'yetmiş', 'seksen', 'doksan'];
 const say = n => (TENS[n / 10 | 0] + ' ' + ONES[n % 10]).trim();
-function speak(text) {
-  try {
-    if (!U.soundOn() || document.hidden || !window.speechSynthesis) return;
-    const u = new SpeechSynthesisUtterance(text); u.lang = 'tr-TR'; u.rate = 0.95;
-    const v = speechSynthesis.getVoices().find(x => /^tr/i.test(x.lang)); if (v) u.voice = v;
-    speechSynthesis.cancel(); speechSynthesis.speak(u);
-  } catch (e) {}
-}
+const speak = text => U.say(text);
+const voiceBtn = () => `<button class="btn small tb-voice${U.voiceOn() ? ' on' : ''}" data-voice="1">${U.voiceOn() ? '🗣️ Sesli okuma: Açık' : '🔇 Sesli okuma: Kapalı'}</button>`;
 
 function cardGrid(rows, opts = {}) {
   const mk = new Set(opts.marks || []), dr = new Set(opts.drawn || []);
@@ -280,6 +274,12 @@ function skeleton() {
   $('#gameArea').addEventListener('click', e => {
     const s = SALON.S; if (!s || !s.game || s.gameId !== 'tombala') return;
     const g = s.game;
+    if (e.target.closest('[data-voice]')) {
+      localStorage.setItem('ms_voice', U.voiceOn() ? '0' : '1');
+      e.target.closest('[data-voice]').outerHTML = voiceBtn();
+      if (U.voiceOn()) { const l = g.drawn[g.drawn.length - 1]; U.say(l ? say(l) : 'Sesli okuma açık'); }
+      return;
+    }
     const t = e.target.closest('[data-tb]');
     if (t) {
       const k = t.dataset.tb;
@@ -357,6 +357,7 @@ function render(s, api) {
       <div class="tb-ball-wrap">${g.mode === 'auto' || g.drawn.length ? `<div class="tb-ball" id="tbBall">${last || '?'}</div>` : '<div class="tb-ball bag">🧺</div>'}
         <div class="tb-recent">${recent.map(n => `<span>${n}</span>`).join('')}</div></div>
       <div class="tb-info">
+        <div class="tb-voice-row">${voiceBtn()}</div>
         <div class="tb-progress">${g.mode === 'auto' ? `🎱 ${g.drawn.length}/90 çekildi${g.paused ? ' · ⏸ duraklatıldı' : ''}` : g.drawn.length ? `🧺 Torbadan ${g.drawn.length} sayı` : '🧺 Torbadan çekilen sayıları kartında işaretle'}</div>
         ${prizesHTML(s, api, g)}
       </div>

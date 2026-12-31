@@ -1247,7 +1247,7 @@ window.addEventListener('beforeunload', e => { if (C.isHost && H && !H.offline) 
 /* ---------- Android uygulaması / PWA ---------- */
 const APK_URL = 'https://github.com/teamofavci-boop/michaelin-salonu/releases/latest/download/michaelin-salonu.apk';
 // Kurulu Android uygulaması eskiyse güncelleme öner (oyun kodu zaten her açılışta güncel gelir)
-const APK_LATEST = 4;
+const APK_LATEST = 5;
 if (isApk()) {
   let v = 1; try { v = window.AndroidBridge.version ? +window.AndroidBridge.version() : 1; } catch (e) {}
   if (v < APK_LATEST) {
