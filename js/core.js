@@ -16,7 +16,9 @@ const TEAM_MSGS = {
   okey: ['Biteyim mi?', 'Elin nasıl?', 'Bitmeye yakınım', 'Bitebilirim!', 'Okeyim var 🀄', 'Elim kötü', 'Bekle, bitme', 'Sen bit!', 'Çifte gidiyorum', 'Ne atayım?'],
   pisti: ['Keseyim mi?', 'Kes!', 'Kesme, bekle', 'Valem (joker) var', 'Valem yok', 'Elin nasıl?', 'Sağlamın var mı?', 'Sağlamım var', 'Pişti kolluyorum', 'Valeyi sakla'],
 };
-const GAME_ORDER = ['papaz', 'okey', 'pisti', 'bloom'];
+// ana sayfada kar yağsın
+{ const hs = document.getElementById('homeSnow'); if (hs) hs.innerHTML = Array.from({ length: 22 }, (_, i) => `<i style="left:${(i * 41) % 100}%;animation-delay:-${(i * 1.3) % 9}s;animation-duration:${8 + (i % 5)}s;font-size:${10 + (i % 4) * 4}px">❄</i>`).join(''); }
+const GAME_ORDER = ['tombala', 'papaz', 'okey', 'pisti', 'bloom'];
 
 let CID = sessionStorage.getItem('ms_cid');
 if (!CID) { CID = rid(12); sessionStorage.setItem('ms_cid', CID); }
@@ -47,7 +49,7 @@ function newHost(code, peer, name, offline) {
   H = {
     peer, offline, code, me: CID, conns: {}, players: [], gameId: 'papaz', phase: 'lobby', round: 0,
     G: null, scores: {}, prefs: {}, seq: 0, events: [], timer: null, deadline: 0, botTimer: null,
-    turnKey: null, summary: null, chatTimes: {}, seats: [null, null, null, null], teams: {},
+    turnKey: null, summary: null, chatTimes: {}, seats: [null, null, null, null], teams: {}, opts: {},
   };
   H.players.push({ id: CID, name, connected: true, bot: false });
   if (peer) {
@@ -168,9 +170,18 @@ function makeCtx() {
     // özel an (ör. pişti müziği): oyun bir süre bekler, yapan "Geç" diyebilir
     hold: (ms, pid, musicMs) => { const t = H.music !== false && musicMs ? musicMs : ms; H.fx = { pid, until: Date.now() + t }; H.turnKey = null; },
     round: H.round,
+    hostId: H.me,
+    opts: () => optsOf(H.gameId),
     // Eşli oyun: karşılıklı koltuklar (1-3 = A, 2-4 = B)
     teams: order => (H.teams[H.gameId] && order.length === 4 && mod().meta.teams) ? Object.fromEntries(order.map(id => [id, Math.max(0, H.seats.indexOf(id)) % 2])) : null,
   };
+}
+
+// Oyuna özel lobi seçenekleri (ör. Tombala: sayıyı kim çeksin, kartlar nasıl dağıtılsın)
+function optsOf(gid) {
+  const o = {}, saved = (H.opts && H.opts[gid]) || {};
+  (GAMES[gid].meta.options || []).forEach(op => { o[op.k] = op.choices.some(c => c[0] === saved[op.k]) ? saved[op.k] : op.def; });
+  return o;
 }
 
 function hostHandle(pid, msg) {
@@ -282,6 +293,14 @@ function hostHandle(pid, msg) {
       break;
     }
     case 'teams': if (isHost) { H.teams[H.gameId] = !!msg.on; afterChange(); } break;
+    case 'opt': {
+      if (!isHost || H.phase === 'playing') return;
+      const op = (mod().meta.options || []).find(o => o.k === msg.k);
+      if (!op || !op.choices.some(c => c[0] === msg.v)) return;
+      H.opts = H.opts || {}; (H.opts[H.gameId] = H.opts[H.gameId] || {})[op.k] = msg.v;
+      afterChange();
+      break;
+    }
   }
 }
 
@@ -394,7 +413,7 @@ function afterChange() {
         const p = hp(pid);
         const auto = !p || p.bot || !p.connected || makeCtx().prefs(pid).autoplay;
         if (auto) {
-          const delay = (p && p.bot) ? (m.meta.botDelay || 1000) + Math.random() * 500 : 900;
+          const delay = (p && p.bot) ? (m.meta.botDelay || 1000) + Math.random() * 500 : (!p && m.tickMs) ? m.tickMs(H.G) : 900;
           H.deadline = 0;
           H.botTimer = setTimeout(() => runBot(pid, key), delay);
         } else {
@@ -441,7 +460,7 @@ function viewFor(pid) {
     turnLeft: H.deadline ? Math.max(0, H.deadline - Date.now()) : 0,
     game: H.G ? m.view(ctx, H.G, pid) : null,
     events: H.events.map(e => m.filterEvent ? m.filterEvent(e, pid) : e),
-    seats: H.seats, teams: !!H.teams[H.gameId],
+    seats: H.seats, teams: !!H.teams[H.gameId], opts: optsOf(H.gameId),
   };
 }
 
@@ -464,7 +483,7 @@ function hostSendTeam(pid, i) {
 
 /* ---------- Yönetici devri: oda durumu sıradaki oyuncuda yedeklenir ---------- */
 const ROOM_KEEP_MS = 10 * 60 * 1000;      // yönetici kopsa da oda 10 dk yaşar
-const SNAP_KEYS = ['code', 'players', 'gameId', 'phase', 'round', 'G', 'scores', 'prefs', 'seq', 'events', 'summary', 'seats', 'teams', 'music'];
+const SNAP_KEYS = ['code', 'players', 'gameId', 'phase', 'round', 'G', 'scores', 'prefs', 'seq', 'events', 'summary', 'seats', 'teams', 'music', 'opts'];
 function snapshot() {
   const d = { hostId: H.me, t: Date.now() };
   SNAP_KEYS.forEach(k => d[k] = H[k]);
@@ -874,6 +893,12 @@ function renderLobby(s, isHost) {
       (m0.teams ? `<label class="toggle team-toggle ${isHost ? '' : 'disabled'}"><input type="checkbox" id="teamsToggle" ${s.teams ? 'checked' : ''} ${isHost ? '' : 'disabled'}><span class="slider"></span><span class="toggle-label">👥 Eşli (takımlı) oyna – karşılıklı oturanlar takım</span></label>` : '');
   }
   if (s.gameId === 'pisti') $('#seatPicker').insertAdjacentHTML('beforeend', `<label class="toggle team-toggle ${isHost ? '' : 'disabled'}"><input type="checkbox" id="musicToggle" ${s.music ? 'checked' : ''} ${isHost ? '' : 'disabled'}><span class="slider"></span><span class="toggle-label">🎵 Pişti olunca müzik çalsın</span></label>`);
+  let go = $('#gameOpts');
+  if (!go) { $('#seatPicker').insertAdjacentHTML('afterend', '<div id="gameOpts" class="game-opts"></div>'); go = $('#gameOpts'); }
+  const ops = (m0.options || []).filter(op => !op.when || op.when(s.opts || {}));
+  go.classList.toggle('hidden', !ops.length);
+  go.innerHTML = ops.map(op => `<div class="opt-row"><span class="opt-label">${esc(op.label)}</span><div class="opt-choices">` +
+    op.choices.map(c => `<button class="opt-btn${(s.opts || {})[op.k] === c[0] ? ' sel' : ''}" data-opt="${op.k}" data-v="${c[0]}" ${isHost ? '' : 'disabled'}>${esc(c[1])}</button>`).join('') + '</div></div>').join('');
   $('#lobbyList').innerHTML = list.map(p => `
     <li>${api.avatar(p.id, s)}<span class="nm">${esc(p.name)}${p.id === s.me ? ' (sen)' : ''}${p.away ? ' 📴 <small>(dönmesi bekleniyor)</small>' : ''}</span>
     ${p.id === s.hostId ? '<span class="role">👑 Yönetici</span>' : p.bot ? '<span class="role">Bot</span>' : ''}
@@ -1198,6 +1223,8 @@ document.addEventListener('change', e => {
 $('#autoplayToggle').onchange = e => send({ t: 'pref', k: 'autoplay', v: e.target.checked });
 
 document.addEventListener('click', e => {
+  const ob = e.target.closest('[data-opt]');
+  if (ob && !ob.disabled) send({ t: 'opt', k: ob.dataset.opt, v: ob.dataset.v });
   const t = e.target;
   if (t.closest('#startBtn')) send({ t: 'start' });
   else if (t.closest('#newRoundBtn')) send({ t: 'start' });

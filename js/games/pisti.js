@@ -149,7 +149,8 @@ function skeleton() {
     <div id="handArea" class="hand-area"><div id="psHand" class="hand"></div></div>
   </div>`;
   $('#controls').innerHTML = '';
-  $('#gameArea').addEventListener('click', e => {
+  // #gameArea kalıcı: dinleyici bir kez eklenir (yoksa ikinci elde dokunuşlar iki kez işlenir)
+  if (!window['__ms_click_pisti'] && (window['__ms_click_pisti'] = true)) $('#gameArea').addEventListener('click', e => {
     const s = SALON.S; if (!s || !s.game || s.gameId !== 'pisti') return;
     const c = e.target.closest('#psHand .card.playable');
     if (c && s.turn === s.me) { c.classList.add('played'); SALON.act({ type: 'play', card: c.dataset.cid }); }

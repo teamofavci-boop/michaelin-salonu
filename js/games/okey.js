@@ -388,7 +388,8 @@ function skeleton() {
     const t = g && g.hand && g.hand.find(x => winType(g.hand.filter(y => y !== x), g.okey));
     if (t) doDiscard(t, true); else U.toast('❌ Bu taşlarla henüz bitemezsin');
   };
-  $('#gameArea').addEventListener('click', e => {
+  // #gameArea kalıcı: dinleyici bir kez eklenir (yoksa ikinci elde dokunuşlar iki kez işlenir)
+  if (!window['__ms_click_okey'] && (window['__ms_click_okey'] = true)) $('#gameArea').addEventListener('click', e => {
     if (suppressClick) return;
     const s = SALON.S; if (!s || !s.game || s.gameId !== 'okey') return;
     const g = s.game, myTurn = s.turn === s.me && s.phase === 'playing';
@@ -434,6 +435,7 @@ function doDiscard(tile, finish) {
    ortadaki desteden ya da soldakinin attığı taştan sürükleyip istakaya bırak = çek */
 let drag = null, suppressClick = false, pendingSlot = null;
 function setupDrag() {
+  if (setupDrag.done) return; setupDrag.done = true;
   const area = $('#gameArea');
   area.addEventListener('pointerdown', e => {
     const s = SALON.S; if (!s || !s.game || s.gameId !== 'okey' || !s.game.hand) return;

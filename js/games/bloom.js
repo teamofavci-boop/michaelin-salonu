@@ -293,7 +293,8 @@ function skeleton() {
   };
   $('#blDiscard').onclick = () => tryDiscard(sel, false);
   $('#blFinish').onclick = () => tryDiscard(sel, true);
-  $('#gameArea').addEventListener('click', e => {
+  // #gameArea kalıcı: dinleyici bir kez eklenir (yoksa ikinci elde dokunuşlar iki kez işlenir)
+  if (!window['__ms_click_bloom'] && (window['__ms_click_bloom'] = true)) $('#gameArea').addEventListener('click', e => {
     if (suppressClick) return;
     const s = SALON.S; if (!s || !s.game || s.gameId !== 'bloom') return;
     const g = s.game, myTurn = s.turn === s.me && s.phase === 'playing';
@@ -322,6 +323,7 @@ function tryDiscard(card, finish) {
 /* Sürükle-bırak: elde sırala, ortaya at, kapalı desteye bırakıp bit, desteden/atılandan çekip ele bırak */
 let drag = null, suppressClick = false;
 function setupDrag() {
+  if (setupDrag.done) return; setupDrag.done = true;
   const area = $('#gameArea');
   area.addEventListener('pointerdown', e => {
     const s = SALON.S; if (!s || !s.game || s.gameId !== 'bloom' || !s.game.hand) return;

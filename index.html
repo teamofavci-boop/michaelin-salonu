@@ -9,13 +9,14 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="style.css?v=17">
+<link rel="stylesheet" href="style.css?v=18">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 </head>
 <body>
 
 <!-- GİRİŞ -->
 <section id="home" class="screen active">
+  <div class="snow" aria-hidden="true" id="homeSnow"></div>
   <div class="home-card">
     <div class="logo">
       <div class="logo-cards">
@@ -24,7 +25,8 @@
         <div class="mini-card">7<span>♣</span></div>
       </div>
       <h1>Michael'ın Salonu</h1>
-      <p class="tagline">Papaz Kaçtı · Okey · Pişti · Bloom</p>
+      <p class="tagline">Tombala · Papaz Kaçtı · Okey · Pişti · Bloom</p>
+      <p class="ny-ribbon">🎄 Mutlu Yıllar 2027! Yılbaşı Tombalası açıldı 🎆</p>
     </div>
 
     <label class="field">
@@ -47,6 +49,7 @@
 
     <details class="rules">
       <summary>Oyunlar ve kurallar</summary>
+      <p><b>🎄 Tombala:</b> 1-90 arası sayılar çekilir, kartındakileri işaretlersin. İlk dolan satır 1. Çinko, ikinci satır 2. Çinko, kartın tamamı TOMBALA! Sayıları oyun çekebilir ya da kendi torbanızdan çekip işaretleyebilirsiniz. Her kart tek: herkes kendi seçer ya da sistem dağıtır.</p>
       <p><b>👑 Papaz Kaçtı:</b> 3 papaz çıkarılır, çiftler atılır, sırayla önceki oyuncudan kart çekilir. Papaz en son kimde kalırsa kaybeder.</p>
       <p><b>🀄 Okey:</b> 4 kişilik. 106 taş, gösterge taşının bir üstü okeydir. Taşlarını per (seri/grup) yaparak ya da 7 çift dizerek bitir.</p>
       <p><b>🂡 Pişti:</b> 2–4 kişi. Yerdeki son kartla aynı kartı ya da Vale atarak yığını al. Tek kartlık yığını eşlersen Pişti (10), Vale ile Vale Pişti (20).</p>
@@ -171,12 +174,13 @@
 <div id="fx"></div>
 <div id="toasts"></div>
 
-<script src="js/util.js?v=17"></script>
-<script src="js/games/papaz.js?v=17"></script>
-<script src="js/games/pisti.js?v=17"></script>
-<script src="js/games/bloom.js?v=17"></script>
-<script src="js/games/okey.js?v=17"></script>
-<script src="js/qr.js?v=17"></script>
-<script src="js/core.js?v=17"></script>
+<script src="js/util.js?v=18"></script>
+<script src="js/games/papaz.js?v=18"></script>
+<script src="js/games/pisti.js?v=18"></script>
+<script src="js/games/bloom.js?v=18"></script>
+<script src="js/games/okey.js?v=18"></script>
+<script src="js/games/tombala.js?v=18"></script>
+<script src="js/qr.js?v=18"></script>
+<script src="js/core.js?v=18"></script>
 </body>
 </html>
